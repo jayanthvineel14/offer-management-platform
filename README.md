@@ -1,170 +1,200 @@
 # Offer Management Platform
 
-A small, complete system for authoring marketing offers, getting them approved by a second person, and publishing them to Salesforce Marketing Cloud without losing or duplicating anything along the way.
+An end-to-end offer lifecycle for retail financial products: offers are authored against a multi-product catalog, approved by a second person, published to Salesforce Marketing Cloud, decided across millions of customers under eligibility rules and contact guardrails, delivered as reconciled audiences, and measured through the responses that come back.
 
-I built it to show patterns I used on a bank's marketing and offer management platform: versioned content, approvals bound to exactly what was reviewed, maker-checker controls, a transactional outbox, and an idempotent relay with retries and dead-lettering. The code here is new and contains nothing proprietary. All brands, products, segments and people in the sample data are fictional, and Marketing Cloud is replaced by a local mock for development.
+It follows the shape of the offer lifecycle I owned at a large bank, where creation, management, validation, decisioning and delivery through Marketing Cloud covered many retail products and around six million customers. The code here is new and contains nothing proprietary. Products, segments and people are fictional, customer data is synthetic, and Marketing Cloud is replaced by a local mock; no real credentials are used anywhere.
 
-| Part | Stack |
-| --- | --- |
-| `services/offer-service` | Java 17, Spring Boot 3.5, Spring JDBC, PostgreSQL (H2 in PostgreSQL mode for tests) |
-| `services/sync-worker` | Go, standard library only; includes `mock-mc`, a mock Marketing Cloud API |
-| `web` | Angular 22 (standalone components, strict TypeScript, reactive forms, RxJS) |
-| Root | Docker Compose, multi-stage Dockerfiles, Bash scripts, GitHub Actions |
+| Part | Stack | Responsibility |
+| --- | --- | --- |
+| `services/offer-service` | Java 17, Spring Boot 3.5, Spring JDBC, PostgreSQL (H2 in PostgreSQL mode for tests) | Product catalog, offers and versions, maker-checker approvals, decision runs, pre-delivery guardrails, response ingestion, transactional outbox |
+| `services/decision-engine` | Java 17 and the JDK only: no frameworks, no third-party libraries | Streams a customer snapshot and decides who receives which offer on which channel |
+| `services/sync-worker` | Go 1.24, standard library only | Relays outbox events to Marketing Cloud: offer publication and audience delivery with reconciliation; includes `mock-mc` |
+| `web` | Angular 22 (standalone components, signals, strict TypeScript, reactive forms) | Offer builder, approvals, decision runs, delivery status |
 
-## The problem
+## Lifecycle
 
-A marketing team creates an offer, for example "15% off the annual fee for customers in Ontario and Quebec over 18". Before it reaches customers:
-
-- someone other than the author has to approve it,
-- what goes out must be exactly what was approved, not a later edit,
-- the offer has to land in the marketing platform even if that platform is slow or briefly down,
-- a retry must never send the same campaign twice,
-- and when delivery finally fails, people need to see it instead of assuming the offer is live.
-
-Writing to the database and calling the marketing API in the same request does not meet these goals: one can succeed while the other fails, and blind retries create duplicates. The design below handles each of these cases explicitly.
-
-## Architecture
-
-```
-  Browser
-     |
-     v
-+-----------------+   /api/*    +----------------------------+        +--------------------------+
-| web             |------------>| offer-service              |  JDBC  | PostgreSQL               |
-| Angular + nginx |             | Spring Boot 3.5, Java 17   |------->| offers, offer_versions,  |
-+-----------------+             |                            |        | approvals, outbox        |
-                                | one transaction:           |        +--------------------------+
-                                |   offer state + outbox row |
-                                +----------------------------+
-                                     ^   GET  /internal/outbox?limit=N
-                                     |   POST /internal/outbox/{id}/ack
-                                     |   POST /internal/outbox/{id}/fail
-                                +----------------------------+
-                                | sync-worker (Go)           |
-                                | polls, retries, dedupes    |
-                                +----------------------------+
-                                     |  OAuth2 client credentials
-                                     |  upsert data extension row
-                                     |  fire journey entry event
-                                     v
-                                +----------------------------+
-                                | Marketing Cloud REST API   |
-                                | (mock-mc for local runs)   |
-                                +----------------------------+
+```mermaid
+flowchart LR
+    subgraph offer [Offer]
+        A[Draft] -->|submit| B[Pending approval]
+        B -->|approve, second person| C[Approved]
+        C -->|publish, If-Match| D[Publishing]
+        D -->|sync-worker upserts offer| E[Live]
+        D -->|retries exhausted| F[Sync failed]
+    end
+    subgraph run [Decision run]
+        E -->|request run for a send date| G[Requested]
+        G -->|decision-engine claims| H[Running]
+        H -->|summary and audiences| I{Guardrails}
+        I -->|any check fails| J[Blocked]
+        I -->|all pass or drift| K[Awaiting approval]
+        K -->|approve delivery| L[Delivering]
+        K -->|offer changed since decision| M[Rejected]
+        L -->|every audience reconciled| N[Delivered]
+        L -->|upload or reconciliation fails| O[Failed]
+    end
+    subgraph feedback [Feedback]
+        N -->|journey sends| P[Marketing Cloud]
+        P -->|sent, opened, clicked, applied, unsubscribed| Q[Contact history and consent]
+        Q -->|read by the next run| G
+    end
 ```
 
-The relay uses HTTP polling of the outbox to keep the local setup light: no message broker is needed to run the whole flow on a laptop. The same outbox table can feed a Kafka producer instead, either through change data capture or a relay that publishes each row to a topic keyed by offer id, without changing how offer-service writes events.
+```mermaid
+flowchart TB
+    browser[Browser] --> web[web: Angular + nginx]
+    web -->|/api| os[offer-service]
+    os --> pg[(PostgreSQL)]
+    engine[decision-engine] -->|claim, manifest, history, result| os
+    engine -->|audience files| vol[(decision-data volume)]
+    worker[sync-worker] -->|outbox poll, ack, fail| os
+    vol -->|read-only| worker
+    worker -->|OAuth2, data extension rows, row counts, journey events| mc[Marketing Cloud REST API or mock-mc]
+    mc -.->|responses| os
+```
 
-## The publish sequence, step by step
+## Offers and the product catalog
 
-1. **Create.** The maker (`X-User: alice.analyst`) posts an offer. offer-service validates it, stores version 1 as an immutable row, computes the SHA-256 of its canonical JSON and sets the status to `DRAFT`.
-2. **Submit.** The maker submits it: `DRAFT -> PENDING_APPROVAL`.
-3. **Approve.** A checker (`X-User: bob.approver`) approves. The service refuses with 403 if the checker made the current version. The approval row records the offer id, the version and the content hash: `PENDING_APPROVAL -> APPROVED`.
-4. **Publish.** `POST /api/v1/offers/{id}/publish` with `If-Match: "1"`:
-   - no or wrong `If-Match` returns 412, so a stale browser tab cannot publish a version nobody looked at;
-   - an offer that is not `APPROVED`, or whose approval does not cover the current version, returns 409;
-   - the hash of the stored content is recomputed and compared with the approved hash; a mismatch returns 409;
-   - otherwise one database transaction moves the offer to `PUBLISHING` and inserts an outbox row (`offer.published`, payload JSON, idempotency key `offerId:version`). The response is 202 Accepted.
-5. **Relay.** sync-worker polls `GET /internal/outbox?limit=10` and handles events oldest first.
-6. **Deduplicate.** If the event's idempotency key is already in the worker's processed-key store, the worker only acknowledges it again.
-7. **Deliver.** The worker gets an access token (cached until shortly before expiry), upserts the offer row into a data extension keyed by offer id and version, and fires the journey entry event.
-8. **Retry or fail.** Server errors, throttling, timeouts and network errors are retried with exponential backoff and full jitter, up to `MAX_ATTEMPTS`. A 401 refreshes the token once. A 4xx response or an unreadable payload is permanent. When the worker gives up it calls `/fail` with the running attempt count; at the limit (or for a permanent failure) offer-service dead-letters the event and marks the offer `SYNC_FAILED`.
-9. **Confirm.** On success the worker writes the key to its store (temp file plus atomic rename) and calls `/ack`. offer-service marks the event `SENT` and the offer `LIVE`, recording which version is live.
-10. **Show.** The offer page polls until the status leaves `PUBLISHING`, so people see `LIVE` or `SYNC_FAILED` rather than a silent gap.
+`GET /api/v1/products` returns 14 products across cards, lending, mortgages, deposits, chequing, registered investing and creditor insurance. Each product carries a terms schema (decimal, integer, choice and boolean fields with ranges, scale and units), cross-field constraints (for example the minimum credit limit must not exceed the maximum), a minimum age, whether provincial age of majority applies, products that exclude a customer, products a customer must already hold, and the phrases its disclaimer must contain (APR for borrowing products, CDIC for deposits).
 
-## Design decisions
+The builder renders the terms form from that schema and validates every field as you type; offer-service applies the same rules on save and returns field-level problem details that the form maps back onto its controls. Messages are validated per channel: email subject at most 60 characters and an unsubscribe link, SMS at most 160 characters with the STOP keyword, push title at most 40 and body at most 120.
 
-**Versioned offers.** Every edit inserts a new immutable version and moves the offer back to `DRAFT`. The offer row only points at the current version and remembers which version is live in Marketing Cloud, so a live offer can be revised and reviewed while the old version keeps running. Saving content identical to the current version is a no-op and keeps its approval.
+Every edit creates an immutable version. An approval records the version and the SHA-256 of its canonical JSON, the approver must not be the person who made that version, and publishing requires `If-Match` and a matching hash. Publishing writes the status change and an outbox event in one transaction; sync-worker delivers it idempotently with retries and dead-lettering.
 
-**Approval bound to version and hash.** An approval names a version and the SHA-256 of that version's canonical JSON (content plus audience, keys sorted, no whitespace, decimals normalized so `10`, `10.0` and `10.00` hash the same, set-like lists sorted). An edit creates a new version, so the old approval no longer applies. The hash check at publish time also catches content that changed without going through the API.
+## Decisioning
 
-**Maker-checker.** The approver must not be the person who made the version being approved. The web app greys out the button, but the rule is enforced by the service and returns 403.
+A decision run is requested for a send date and a set of live offers. offer-service binds the run to each offer's approved version and content hash and writes a canonical manifest (offers, eligibility rules, channels, priorities, value scores, caps, control-group sizes, contact policy) whose SHA-256 is stored with the run. decision-engine claims the run under a lease, downloads the manifest and the contact history, decides, writes its files, and reports a summary that echoes the manifest hash; offer-service refuses a summary for any other manifest.
 
-**Optimistic concurrency.** Publishing requires `If-Match` with the version; edits accept it. Every state change is a compare-and-set update on version and status, so two people publishing at once produce one 202 and one 409.
+**Input.** A gzip CSV snapshot with 31 columns per customer (age, province, language, tenure, segment, products held, credit score band, income band, KYC status, delinquency, bankruptcy, deceased and do-not-contact flags, consent per channel, last contact date and 7-day and 30-day contact counts per channel, last offer date) and a control file with its as-of date and row count. The contact history from offer-service is overlaid on the snapshot: sends since the snapshot date update the frequency counters, applications add the product to the customer's holdings, and unsubscribes withdraw channel consent regardless of date.
 
-**Transactional outbox.** The status change and the event row commit or roll back together. There is no window where the offer says `PUBLISHING` without an event, or an event exists for an offer that was never published. A Spring test forces the outbox insert to fail and checks that the status change rolls back with it.
+**Stages.** Each customer is taken through every offer in a fixed order and the first failing check is recorded with a reason code. Channel-level checks remove one channel and drop the offer only when no channel is left.
 
-**Idempotent relay.** The idempotency key is `offerId:version`. The database enforces one event per key, the worker never sends a key it has already delivered, the `/ack` and `/fail` endpoints can be repeated safely, and the data extension upsert is keyed so a repeat overwrites rather than duplicates. The worker records the key before acknowledging, so a lost ack leads to a second ack, not a second campaign.
+| Stage | Rule | Reason codes |
+| --- | --- | --- |
+| Hard exclusions | Deceased, do-not-contact, bankruptcy, delinquency, KYC not complete; younger than the product's minimum age or the age of majority in the customer's province (19 in BC, NB, NL, NS, NT, NU and YT) | `DECEASED`, `DO_NOT_CONTACT`, `BANKRUPTCY`, `DELINQUENT`, `KYC_INCOMPLETE`, `UNDER_MINIMUM_AGE` |
+| Consent | Express consent per channel, CASL style; unsubscribes from the history override the snapshot | `NO_CONSENT` (per channel, and for the offer when no channel is left) |
+| Product holdings | Already holds the product; holds a conflicting product; lacks a required product (a renewal needs a mortgage) | `ALREADY_HOLDS`, `CONFLICTING_PRODUCT`, `MISSING_REQUIRED_PRODUCT` |
+| Eligibility | The offer's rules, compiled from a small JSON rule language (`all`, `any`, `not`; comparisons, ranges, sets and product holdings). The summary counts failures per top-level clause | `INELIGIBLE` |
+| Contact policy | Cool-off after the last offer; global cap on contacts in 30 days; per channel a minimum gap and 7-day and 30-day caps | `COOL_OFF`, `GLOBAL_CAP_30D`, `CHANNEL_MIN_GAP`, `CHANNEL_CAP_7D`, `CHANNEL_CAP_30D` |
+| Control-group holdout | `unsigned(first 8 bytes of SHA-256(campaign salt : customer key)) mod 10000` below the offer's percentage in basis points | `CONTROL_GROUP` |
+| Arbitration | Offers ranked by priority, then value score, then offer id; at most one offer per channel, at most `maxOffersPerCustomer` offers, and never past the global 30-day cap | `ARBITRATION_LOST` |
+| Audience cap | Per offer, the winners with the lowest rank `mix64(customer hash XOR offer seed)` are kept, ties broken by key | `AUDIENCE_CAP` |
 
-**Backoff with full jitter.** Retry n waits a random time between zero and `min(BACKOFF_MAX, BACKOFF_BASE * 2^(n-1))`, which keeps many workers from retrying in lockstep against a recovering API.
+**Outputs.** One CSV per offer and channel holding only the customer key and the personalization fields the manifest asks for (language and province by default), a control-group file, and `summary.json` with the funnel per offer: evaluated, dropped and remaining per stage, counts per reason, failures per eligibility clause, drops per channel, control group and audience, plus file names, row counts and SHA-256s. The summary contains no timings, so the same input always produces the same bytes.
 
-**Dead-lettering.** Attempt counts are cumulative across polls and never decrease, so a restart does not reset the budget. Dead-lettered events leave the queue and the offer shows `SYNC_FAILED`.
+**Streaming and determinism.** A reader thread cuts the snapshot into fixed chunks of 10,000 rows, a pool of threads decides them, and the calling thread writes results strictly in chunk order. At most twice as many chunks as threads are in flight, so memory does not grow with the snapshot. The audience cap is applied without holding audiences in memory: winners are spilled to disk with their rank, a 65,536-bucket histogram of the rank finds the boundary bucket, and only that bucket is sorted. Chunk boundaries do not depend on the thread count and nothing is random, so output files are byte-identical for any number of threads; a test checks this and the benchmark compares hashes across runs.
 
-**Eventual consistency with visible status.** Publishing returns 202 because delivery happens later. The UI follows the status until it settles.
+## Pre-delivery guardrails
 
-**Framework-free core.** The state machine, canonical hashing, validation, overlap detection and all use cases live in `domain` and `application` packages with no Spring imports. Persistence and transactions are passed in as interfaces, so the core is tested with plain unit tests and in-memory repositories. The Spring layer maps HTTP to those use cases and SQL to those interfaces.
+offer-service evaluates these when the engine reports, and again for the first four when someone approves delivery.
 
-**Errors and tracing.** Errors are RFC 7807 problem details with a stable `code`, the request id and, for validation, a list of `{field, message}` that the web app maps onto form controls. The browser sends an `X-Request-Id` on every call; offer-service puts it in the logging context (JSON logs, Elastic Common Schema), echoes it in responses and stores it on outbox rows, and the worker logs it with each delivery.
+| Guardrail | Rule | Outcome when it does not hold |
+| --- | --- | --- |
+| `OFFER_UNCHANGED` | Each offer is still at the version the run was bound to, that version is live, its approval covers the bound hash, and the stored content still hashes to it | Blocked; at approval time the run is `REJECTED` |
+| `ACTIVE_WINDOW` | The send date is within each offer's start and end dates | Blocked or rejected |
+| `SEND_DATE` | The send date is not in the past | Blocked or rejected |
+| `SEED_LIST` | Seed contacts are configured; every delivered audience includes them | Blocked or rejected |
+| `MAX_AUDIENCE` | Each offer's audience is within its own cap and the platform ceiling (`MAX_AUDIENCE_PER_OFFER`) | Blocked |
+| `AUDIENCE_DRIFT` | Each audience is within `DRIFT_THRESHOLD_PERCENT` of the last delivered audience for the same offer and channel | Needs a second approval: the person who requested the run cannot release it |
 
-## Failure modes handled
+## Delivery and reconciliation
 
-| Situation | What happens |
-| --- | --- |
-| Approver is the author of the version | 403, offer stays `PENDING_APPROVAL` |
-| Offer edited after approval | New version in `DRAFT`; publishing the old version gives 412, the new one 409 until approved |
-| Stored content changed without the API | Hash differs from the approved hash, publish returns 409 |
-| Publish from a stale tab | `If-Match` mismatch, 412 |
-| Two publishes at the same time | Compare-and-set lets one through, the other gets 409 |
-| Edit attempted while publishing | 409, the in-flight event settles first |
-| Outbox insert fails | Whole publish transaction rolls back, nothing is half-published |
-| Marketing Cloud returns 5xx, 429 or times out | Retries with jittered backoff |
-| Access token expires or is revoked | Renewed before expiry; a 401 triggers one refresh and retry |
-| Marketing Cloud rejects the request (4xx) | Reported as permanent, dead-lettered without retries |
-| Retries exhausted | Event dead-lettered, offer `SYNC_FAILED` and visible in the UI |
-| Ack lost, or worker restarts after delivering | Key found in the processed-key store, event acknowledged without resending |
-| Worker stopped during a retry wait | Event stays pending and is picked up after restart |
-| Two offers for one product overlap in time | Flagged while typing (async validator) and rejected again on save |
+Approving delivery queues one outbox event per non-empty audience, with idempotency key `runId:offerId:channel`, the file's SHA-256, the decided row count, the seed keys and the expected total. For each event sync-worker:
+
+1. checks the file's SHA-256 against the decision, so a changed or partial file is never sent;
+2. upserts rows into the audience data extension in batches of `AUDIENCE_BATCH_SIZE`, keyed by run, offer, channel and customer, and remembers how far it got so a retry resumes instead of starting over;
+3. upserts the seed contacts;
+4. counts the rows Marketing Cloud holds for that run, offer and channel; if the count differs from decided plus seeds, the delivery fails permanently and the journey is not started;
+5. fires the journey entry event and acknowledges with the accepted row count.
+
+offer-service records accepted against expected rows. The run is `DELIVERED` when every audience is, and `FAILED` as soon as one fails, at which point the run's remaining audiences are cancelled and sync-worker skips any of their events it already fetched. mock-mc can fail any operation (`POST /admin/fail` with `operation` set to `rowset`, `count`, `journey` or `any`) or silently drop rows (`POST /admin/drop-rows`) to exercise these paths.
+
+## Feedback loop
+
+`POST /internal/responses` takes batches of up to 1,000 events (`SENT`, `OPENED`, `CLICKED`, `APPLIED`, `UNSUBSCRIBED`), idempotent by event id. Sends count toward the next run's frequency caps, an application adds the offer's product to the customer's holdings, and an unsubscribe withdraws consent for that channel in every later run. The next run downloads these events with its contact history and the engine overlays them on the snapshot. The delivery view shows response counts per offer and channel.
+
+## Benchmark
+
+`scripts/benchmark-decision-engine.sh 6000000` generates a seeded synthetic snapshot of 6,000,000 customers and decides the eight offers in `services/decision-engine/examples/manifest.json` with one thread and with one thread per CPU, then compares the output hashes. Measured on 2 vCPUs (Intel Xeon @ 2.10GHz), 7.8 GiB RAM, OpenJDK 21.0.13.1 running classes compiled for Java 17, with `-Xmx512m`:
+
+| | 1 thread | 2 threads |
+| --- | --- | --- |
+| Wall time | 12.55 s | 11.51 s |
+| Throughput | 478,002 customers/s | 521,456 customers/s |
+| Peak heap (sum of heap pool peaks) | 118 MiB | 165 MiB |
+| Peak RSS (`VmHWM`) | 190 MiB | 216 MiB |
+
+Generating the snapshot took 13.6 s and produced a 283 MB gzip file. Each run planned 2,652,417 contacts and held out 742,207 control-group rows, writing 14 audience files, the control file and the summary (155 MB in total). Both runs produced identical files: the SHA-256 over every file's SHA-256 was `3f4d85ae…` for each. The second thread added 9% on this machine. Decompression and splitting into chunks run on one reader thread and output on the calling thread, both sharing the two vCPUs with the deciding threads; I have not measured on a larger machine.
+
+CI runs the same script on 50,000 customers with one and two threads as a smoke test.
+
+## Design decisions and trade-offs
+
+**No frameworks in the engine.** The engine is a batch job that reads one file and writes a few, so it uses only the JDK: its own JSON parser (with a nesting limit), CSV parsing on byte offsets, `java.net.http` to talk to offer-service and `com.sun.net.httpserver` for its health endpoint. The jar starts quickly and every line that touches customer data is in the repository. The cost is code that a library would otherwise provide, covered by its own tests.
+
+**Determinism over raw speed.** Ordered output, hash-based holdout and ranking, and a summary without timings make every run reproducible from its manifest and snapshot. That is what allows a byte-for-byte golden test, an audit to recompute a past decision, and the thread-count check. Writing in input order means a slow chunk holds back the writer; with bounded chunks the stall is short.
+
+**Holdout before arbitration.** Control assignment depends only on the customer key and the campaign salt, so it is stable across runs and independent of which other offers are in the run. The consequence is that the control group is drawn from everyone eligible, not from arbitration winners. Lift should therefore be measured intent-to-treat: control against all eligible non-control customers. In the benchmark the lowest-priority offer has 49,655 customers in its control group but 7,980 in its audience, because most of its eligible customers win a higher-priority offer.
+
+**Capped customers do not fall back.** A customer removed by an offer's audience cap is not reconsidered for a lower-ranked offer; that would need a second arbitration pass over the spilled winners. The funnel reports them under `AUDIENCE_CAP`.
+
+**Run bound to approved content.** The manifest is generated from the approved versions and hashed, the engine echoes the hash, and delivery re-checks that every offer is still the approved, live version. An edit after decisioning cannot reach customers through an old run.
+
+**One outbox for both deliveries.** Audience deliveries reuse the outbox, relay, retry and dead-letter path built for offer publication; only the event type and payload differ. Files move through a shared volume because audiences are large; in production this would be object storage with the same hash check.
+
+**Reconcile before the journey.** Counting rows after upload and before the journey entry event means a silent loss stops the campaign before any customer is contacted, at the price of one extra API call per audience.
+
+**Framework-free cores elsewhere too.** offer-service keeps its state machines, validation, hashing, guardrails and use cases in packages without Spring imports, tested with in-memory repositories; Spring maps HTTP and SQL onto them.
 
 Known limits, kept out of scope on purpose:
 
-- The processed-key store is a local JSON file, which suits a single worker. Several replicas would need a shared store and a lease on outbox rows (for example `SELECT ... FOR UPDATE SKIP LOCKED`).
-- Delivery is at least once at the journey call: if Marketing Cloud accepts the entry event but the response is lost, a retry repeats it. A production setup would use the platform's own deduplication where available.
-- After `SYNC_FAILED` the way forward is a new version and a new approval; there is no endpoint to re-queue a dead-lettered event.
-- `X-User` stands in for authentication. In production the user would come from the identity provider's token, and `/internal/*` would require service-to-service authentication.
+- One engine claims one run at a time. Several engines can poll safely, because a claim is a compare-and-set with a lease, but a single run is not split across machines.
+- The contact-history overlay is held in memory, so it grows with the number of customers who had contact since the snapshot, not with the snapshot. Duplicate customer keys in a snapshot are not detected.
+- The processed-key store of sync-worker is a local file, which suits a single worker.
+- `X-User` stands in for authentication; `/internal/*` would need service-to-service authentication in production.
+- Marketing Cloud is a mock that implements the endpoints used here: token, data extension rowset upsert, rowset count with a filter, and journey entry events.
 
 ## Run with Docker
 
-Requirements: Docker with Compose v2, plus `curl` and `jq` for the demo script.
+Requirements: Docker with Compose v2, plus `curl` and `jq` for the demo scripts.
 
 ```bash
-docker compose up --build        # or: scripts/dev-up.sh  (detached, waits until every container is healthy)
-scripts/demo-publish.sh          # in another terminal
+scripts/dev-up.sh                # builds and starts everything, waits until every container is healthy
+scripts/demo-publish.sh          # one offer from draft to live, including the refused self-approval
+scripts/demo-decision-run.sh     # two live offers through a decision run, delivery and responses
 ```
 
-The demo creates an offer as the maker, shows the self-approval being refused, approves it as the checker, shows publishing without `If-Match` being refused, publishes with it and waits until the offer is `LIVE`.
+`demo-decision-run.sh` makes sure a travel card and a savings offer are live tomorrow, requests a run, prints each offer's funnel and any guardrail that did not pass, approves delivery as a second person, waits until every audience is reconciled, and reports responses for the email audience. Run it again to see the effect: the applicant is dropped at product holdings, the unsubscribers lose email consent, the other recipients are held back by the email minimum gap, and each audience is compared with its first delivery for drift. The engine generates a synthetic snapshot of `DEMO_CUSTOMERS` customers (default 200,000) on first start.
 
 | URL | What |
 | --- | --- |
-| http://localhost:8080 | Web app (nginx, proxies `/api` to offer-service) |
+| http://localhost:8080 | Web app; decision runs at `/runs` |
 | http://localhost:8081/api/v1/offers | Offer API, direct |
 | http://localhost:8081/actuator/health | offer-service health |
-| http://localhost:8082/metrics | Worker metrics (Prometheus text format) |
-| http://localhost:9090/admin/state | What the mock Marketing Cloud received |
+| http://localhost:8083/healthz | decision-engine health |
+| http://localhost:8082/metrics | sync-worker metrics (Prometheus text format) |
+| http://localhost:9090/admin/state?rows=none | What the mock Marketing Cloud received |
 
-To see retries and dead-lettering, make the mock fail before running the demo:
+Failure injection applies to the next Marketing Cloud calls of that kind, so run the decision demo once first to have its offers live, then:
 
 ```bash
-curl -X POST localhost:9090/admin/fail -d '{"count": 3, "status": 503}'   # retried, then LIVE
-curl -X POST localhost:9090/admin/fail -d '{"count": 5, "status": 503}'   # attempts exhausted, SYNC_FAILED
+curl -X POST localhost:9090/admin/fail -d '{"count": 3, "status": 503}'                        # retried, then delivered
+curl -X POST localhost:9090/admin/fail -d '{"count": 5, "status": 503, "operation": "rowset"}' # attempts exhausted, run FAILED
+curl -X POST localhost:9090/admin/drop-rows -d '{"count": 1}'                                  # reconciliation mismatch, journey not started
 ```
 
-Stop with `scripts/dev-down.sh` (add `--volumes` to delete the database and worker state).
-
-Images and containers:
+Stop with `scripts/dev-down.sh`; add `--volumes` to delete the database, worker state, snapshot and run outputs.
 
 | Service | Image | User | Health check |
 | --- | --- | --- | --- |
 | offer-service | Maven build stage, `eclipse-temurin:17-jre` runtime | uid 10001 | `GET /actuator/health` |
-| sync-worker | Go build stage, `distroless/static` runtime | uid 65532 | `sync-worker healthcheck` (probes `/healthz`) |
+| decision-engine | Maven build stage, `eclipse-temurin:17-jre` runtime, volume `decision-data` | uid 10001 | `GET /healthz` |
+| sync-worker | Go build stage, `distroless/static` runtime, `decision-data` mounted read-only | uid 65532 | `sync-worker healthcheck` |
 | mock-mc | Go build stage, `distroless/static` runtime | uid 65532 | `mock-mc healthcheck` |
 | web | Node build stage, `nginx-unprivileged` runtime | uid 101 | `GET /healthz` |
-| postgres | `postgres:16-alpine`, named volume `pgdata` | image default | `pg_isready` |
-
-Compose starts services in dependency order using `depends_on` with `condition: service_healthy`. The distroless images have no shell or curl, so the Go binaries probe themselves when run with the `healthcheck` argument.
+| postgres | `postgres:16-alpine`, volume `pgdata` | image default | `pg_isready` |
 
 ## Run without Docker
-
-For working on one part at a time:
 
 ```bash
 docker compose up -d postgres                                   # or any PostgreSQL 16 on port 5433
@@ -172,35 +202,54 @@ docker compose up -d postgres                                   # or any Postgre
 cd services/offer-service
 DB_URL=jdbc:postgresql://localhost:5433/offers PORT=8081 mvn spring-boot:run
 
+cd services/decision-engine
+mvn -B package
+java -jar target/decision-engine.jar worker --offer-service http://localhost:8081 \
+  --snapshot /tmp/offers/snapshot/customers.csv.gz --runs-dir /tmp/offers/runs --generate-customers 200000
+
 cd services/sync-worker
 MOCK_MC_CLIENT_ID=local-client MOCK_MC_CLIENT_SECRET=local-secret go run ./cmd/mock-mc
 OFFER_SERVICE_URL=http://localhost:8081 MC_CLIENT_ID=local-client MC_CLIENT_SECRET=local-secret \
-  LISTEN_ADDR=:8082 go run ./cmd/sync-worker
+  RUNS_DIR=/tmp/offers/runs LISTEN_ADDR=:8082 go run ./cmd/sync-worker
 
 cd web
 npm ci && npm start                                             # http://localhost:4200, proxies /api to :8081
 ```
 
+The engine also runs on its own, with or without Maven, since it has no dependencies:
+
+```bash
+cd services/decision-engine
+javac --release 17 -d build $(find src/main/java -name '*.java')
+java -cp build dev.vineel.decisioning.cli.Main generate --customers 100000 --out /tmp/customers.csv.gz --as-of 2026-03-30
+java -cp build dev.vineel.decisioning.cli.Main run --manifest examples/manifest.json \
+  --snapshot /tmp/customers.csv.gz --out /tmp/run-1 --threads 2
+```
+
 ## Tests
 
 ```bash
-scripts/check.sh    # runs every check below for the toolchains installed locally
+scripts/check.sh    # every check below for the toolchains installed locally
 ```
 
-| Component | Command | What is covered |
-| --- | --- | --- |
-| offer-service | `mvn -B verify` | 73 unit tests for the framework-free code (state machine, canonical JSON and hashing, validation, overlap rules, every use case against in-memory repositories, ETag parsing, request id handling) and 27 Spring Boot tests with MockMvc and H2: publish happy path through ack, 412 without or with a stale `If-Match`, 409 for drafts, edits after approval and tampered content, 403 maker-checker, outbox insert failure rolling back the status change, idempotent ack and fail, dead-lettering, validation problem details, overlap endpoint, request ids, health |
-| sync-worker | `go vet ./...`, `gofmt -l .`, `go test -race ./...` | 40 tests using `httptest`: delivery and ack, retry then success, dead-letter after max attempts with cumulative counts, duplicate events not resent (also across a restart), permanent errors not retried, shutdown during backoff, token caching, refresh before expiry and after a 401, backoff bounds, atomic key store, metrics output, configuration, the mock server, health probe |
-| web | `npm test -- --watch=false`, `npm run build` | 44 Vitest tests in jsdom (no browser needed): cross-field and async validators including debounce and dropping stale responses, the draft store, the request context interceptor, problem detail mapping, form mapping, polling, and component tests for the builder and detail pages |
-| scripts | `shellcheck scripts/*.sh` | All scripts |
+| Component | Command | Tests | What is covered |
+| --- | --- | --- | --- |
+| offer-service | `mvn -B verify` | 111 unit, 34 Spring Boot | Unit: state machines, canonical hashing, catalog and term validation, channel rules, every use case against in-memory repositories, decision run lifecycle, each guardrail, maker-checker on drift, response ingestion and consent, manifest and summary contracts shared with the engine. Spring with MockMvc and H2: publish flow through ack, `If-Match`, outbox rollback, validation problem details, decision run API |
+| decision-engine | `mvn -B verify` | 63 | JSON parser, rule compiler, snapshot parsing and generation, manifest validation, contact history overlay, every stage and reason code, arbitration, holdout determinism, audience cap, identical output across thread counts (1 to 4) and chunk sizes (7 to 10,000 rows), a 27-customer golden dataset with expected files worked out independently, the worker against a fake offer-service |
+| sync-worker | `go vet`, `gofmt -l`, `go test -race ./...` | 52 | Offer relay (retries, dead-lettering, duplicates, restarts, token refresh), audience delivery (hash check, batching, resume, seeds, reconciliation mismatch, skipping the rest of a failed run), the engine's golden audience file, mock-mc, configuration, metrics |
+| web | `npm test -- --watch=false`, `npm run format:check`, `npm run build` | 60 | Validators, schema-driven terms forms, builder and detail pages, decision run list, detail (funnel, drift, approval, polling) and delivery status |
+| scripts | `shellcheck scripts/*.sh` | | All scripts |
 
-GitHub Actions (`.github/workflows/ci.yml`) runs five jobs on every push and pull request: `java`, `go`, `web`, `shellcheck`, and `docker`, which validates the compose file, lints the Dockerfiles with hadolint and builds every image.
+The manifest and summary formats are pinned by contract tests on both sides: offer-service checks the manifest it writes against a file the engine's tests parse, and parses the engine's golden summary; sync-worker uploads the engine's golden audience file.
+
+GitHub Actions runs six jobs on every push and pull request: `java`, `decision-engine` (build, tests, benchmark smoke run), `go`, `web`, `shellcheck`, and `docker`, which validates the compose file, lints every Dockerfile with hadolint and builds every image.
 
 ## API
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /api/v1/products` | Products and their maximum discount |
+| `GET /api/v1/products` | Product catalog with terms schemas |
+| `GET /api/v1/channels` | Channel message limits |
 | `GET /api/v1/offers` | Current version of every offer |
 | `POST /api/v1/offers` | Create (201, `ETag`) |
 | `GET /api/v1/offers/{id}` | Offer with its current version, approval and allowed actions |
@@ -208,59 +257,79 @@ GitHub Actions (`.github/workflows/ci.yml`) runs five jobs on every push and pul
 | `POST /api/v1/offers/{id}/submit` | Submit for approval |
 | `POST /api/v1/offers/{id}/approve` | Approve the current version (maker-checker) |
 | `POST /api/v1/offers/{id}/publish` | Publish; requires `If-Match`, returns 202 |
-| `GET /api/v1/offers/overlaps?productCode&startDate&endDate[&excludeOfferId]` | Offers for the same product with overlapping dates |
-| `GET /internal/outbox?limit=N` | Pending events, oldest first (relay only) |
-| `POST /internal/outbox/{eventId}/ack` | Mark delivered, offer becomes `LIVE` (idempotent) |
-| `POST /internal/outbox/{eventId}/fail` | Report a failed delivery: `{reason, attempts, permanent}` (idempotent) |
+| `GET /api/v1/offers/overlaps` | Offers for the same product with overlapping dates |
+| `POST /api/v1/decision-runs` | Request a run: `{offerIds, sendDate, campaignSalt?}` (201) |
+| `GET /api/v1/decision-runs` | Recent runs |
+| `GET /api/v1/decision-runs/{id}` | Run with offers, guardrails, audiences, responses and the engine summary |
+| `POST /api/v1/decision-runs/{id}/approve-delivery` | Release delivery (second person when drift is breached) |
+| `POST /api/v1/decision-runs/{id}/cancel` | Cancel a run that has not been delivered |
+| `POST /internal/decision-runs/claim` | Engine claims the oldest requested run (204 when none) |
+| `GET /internal/decision-runs/{id}/manifest`, `/history` | Manifest and contact history CSV |
+| `POST /internal/decision-runs/{id}/result`, `/fail` | Engine reports its summary or a failure |
+| `GET /internal/outbox?limit=N` | Pending events, oldest first |
+| `POST /internal/outbox/{eventId}/ack`, `/fail` | Relay reports delivery (with accepted rows for audiences) or failure |
+| `POST /internal/responses` | Response events from the delivery platform |
 
-Mutating `/api` calls require the `X-User` header.
+Mutating `/api` calls require the `X-User` header. nginx proxies only `/api`; `/internal` is not reachable through the web entry point.
 
-## Worker configuration
+## Configuration
 
-| Variable | Default | Meaning |
+| offer-service variable | Default | Meaning |
+| --- | --- | --- |
+| `DB_URL`, `DB_USER`, `DB_PASSWORD`, `PORT` | local PostgreSQL, 8080 | Database and port |
+| `OUTBOX_MAX_ATTEMPTS` | `5` | Attempts before an event is dead-lettered |
+| `DRIFT_THRESHOLD_PERCENT` | `20` | Audience change that needs a second approver |
+| `MAX_AUDIENCE_PER_OFFER` | `2000000` | Platform ceiling per offer and run |
+| `RUN_CLAIM_LEASE` | `PT30M` | After this a silent engine's run can be claimed again |
+| `SEED_KEYS` | `seed-marketing-qa,seed-compliance-review` | Seed contacts added to every audience |
+
+| sync-worker variable | Default | Meaning |
 | --- | --- | --- |
 | `OFFER_SERVICE_URL` | `http://localhost:8080` | offer-service base URL |
 | `MC_AUTH_URL`, `MC_REST_URL` | `http://localhost:9090` | Marketing Cloud auth and REST base URLs |
 | `MC_CLIENT_ID`, `MC_CLIENT_SECRET` | required | OAuth2 client credentials |
 | `MC_ACCOUNT_ID` | empty | Business unit, sent with the token request when set |
-| `MC_DATA_EXTENSION_KEY` | `OFFERS` | External key of the data extension |
-| `MC_EVENT_DEFINITION_KEY` | `APIEvent-offer-published` | Journey entry event definition |
-| `POLL_INTERVAL` | `2s` | Wait between polls when the outbox is drained |
-| `BATCH_SIZE` | `10` | Events per poll |
-| `MAX_ATTEMPTS` | `5` | Delivery attempts per poll before reporting failure |
-| `BACKOFF_BASE`, `BACKOFF_MAX` | `200ms`, `10s` | Backoff range |
+| `MC_DATA_EXTENSION_KEY`, `MC_EVENT_DEFINITION_KEY` | `OFFERS`, `APIEvent-offer-published` | Offer publication targets |
+| `MC_AUDIENCE_DATA_EXTENSION_KEY`, `MC_AUDIENCE_EVENT_DEFINITION_KEY` | `OFFER_AUDIENCES`, `APIEvent-audience-ready` | Audience delivery targets |
+| `RUNS_DIR` | `data/runs` | Where the engine's run outputs are mounted |
+| `AUDIENCE_BATCH_SIZE` | `500` | Rows per upsert (1 to 5000) |
+| `POLL_INTERVAL`, `BATCH_SIZE` | `2s`, `10` | Outbox polling |
+| `MAX_ATTEMPTS`, `BACKOFF_BASE`, `BACKOFF_MAX` | `5`, `200ms`, `10s` | Retries with full-jitter backoff |
 | `HTTP_TIMEOUT` | `10s` | Timeout for each outbound call |
 | `STATE_FILE` | `data/processed-keys.json` | Processed idempotency keys |
-| `LISTEN_ADDR` | `:8081` | Address for `/healthz` and `/metrics` |
-| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `LISTEN_ADDR`, `LOG_LEVEL` | `:8081`, `info` | `/healthz` and `/metrics`; log level |
 
-offer-service reads `DB_URL`, `DB_USER`, `DB_PASSWORD`, `PORT` and `OUTBOX_MAX_ATTEMPTS` (default 5).
+decision-engine takes command-line options: `run --manifest --snapshot --out [--history --threads --chunk-size --max-invalid-rows]`, `generate --customers --out [--seed --as-of]`, and `worker --offer-service --snapshot --runs-dir [--threads --poll-seconds --port --generate-customers --seed]`.
 
 ## Project layout
 
 ```
 .
 ├── docker-compose.yml
-├── scripts/                     dev-up.sh, dev-down.sh, demo-publish.sh, check.sh
+├── scripts/                     dev-up, dev-down, demo-publish, demo-decision-run, benchmark-decision-engine, check
 ├── services/
 │   ├── offer-service/           Spring Boot service
-│   │   ├── Dockerfile
 │   │   └── src/main/java/dev/vineel/offers/
-│   │       ├── domain/          state machine, canonical JSON, hashing, validation, overlap (no Spring)
+│   │       ├── domain/          catalog, offers, validation, hashing; decisioning: runs, guardrails, manifest (no Spring)
 │   │       ├── application/     use cases and repository interfaces (no Spring)
 │   │       ├── persistence/     JdbcClient repositories
 │   │       ├── web/             controllers, DTOs, problem details, request id filter
 │   │       └── config/          wiring
-│   └── sync-worker/             Go module
-│       ├── Dockerfile, Dockerfile.mock-mc
-│       ├── cmd/sync-worker/     relay entry point
-│       ├── cmd/mock-mc/         mock Marketing Cloud entry point
-│       └── internal/            worker, outbox client, marketingcloud client, mockmc, retry,
-│                                idempotency, metrics, config, healthcheck
-├── web/                         Angular app, Dockerfile, nginx.conf
+│   ├── decision-engine/         plain Java 17
+│   │   ├── examples/            sample manifest with eight offers
+│   │   └── src/main/java/dev/vineel/decisioning/
+│   │       ├── engine/          pipeline, stages, arbitration, cap, summary
+│   │       ├── rules/           rule language and compiler
+│   │       ├── snapshot/        format, parser, synthetic generator
+│   │       ├── manifest/, history/, model/, json/
+│   │       ├── worker/          offer-service client, run worker
+│   │       └── cli/             run, generate, worker
+│   └── sync-worker/             Go module: relay, offer and audience publishers, Marketing Cloud client, mock-mc
+├── web/                         Angular app
 │   └── src/app/
-│       ├── core/                API client, models, interceptor, problem details, user switcher
-│       └── offers/              builder, detail, list, validators, draft store, polling
+│       ├── core/                API clients, models, interceptor, problem details, user switcher
+│       ├── offers/              builder, detail, list, validators, draft store, polling
+│       └── runs/                decision run list, detail and delivery status
 └── .github/workflows/ci.yml
 ```
 
