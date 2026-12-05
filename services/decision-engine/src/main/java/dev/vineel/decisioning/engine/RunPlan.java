@@ -8,6 +8,7 @@ import dev.vineel.decisioning.manifest.RunManifest;
 import dev.vineel.decisioning.model.Channel;
 import dev.vineel.decisioning.model.Customer;
 import dev.vineel.decisioning.model.ProductDictionary;
+import dev.vineel.decisioning.model.Vocabulary;
 import dev.vineel.decisioning.rules.EligibilityRule;
 import dev.vineel.decisioning.rules.RuleCompiler;
 
@@ -90,7 +91,7 @@ final class RunPlan {
     /** The minimum age for an offer in the customer's province. */
     int minimumAge(CompiledOffer offer, Customer c) {
         int min = offer.spec.minimumAge();
-        return offer.spec.ageOfMajority() ? Math.max(min, dev.vineel.decisioning.model.Vocabulary.ageOfMajority(c.province)) : min;
+        return offer.spec.ageOfMajority() ? Math.max(min, Vocabulary.ageOfMajority(c.province)) : min;
     }
 
     static String personalizationValue(Customer c, int field) {
