@@ -1,7 +1,8 @@
 name: offer-management-platform
 
 # Local stack: browser -> web (nginx) -> offer-service -> postgres
-#                             sync-worker polls offer-service's outbox and calls mock-mc.
+#   decision-engine claims decision runs from offer-service and writes audience files to decision-data.
+#   sync-worker polls offer-service's outbox, publishes offers and uploads audiences to mock-mc.
 # Credentials below are local-only defaults for throwaway containers.
 
 services:
@@ -29,6 +30,9 @@ services:
       DB_USER: offers
       DB_PASSWORD: offers
       OUTBOX_MAX_ATTEMPTS: "5"
+      DRIFT_THRESHOLD_PERCENT: "20"
+      MAX_AUDIENCE_PER_OFFER: "2000000"
+      SEED_KEYS: seed-marketing-qa,seed-compliance-review
     ports:
       - "8081:8080"
     depends_on:
@@ -36,6 +40,34 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+      retries: 5
+
+  decision-engine:
+    build:
+      context: ./services/decision-engine
+    # The first start generates a synthetic snapshot of DEMO_CUSTOMERS customers into the volume.
+    command:
+      - worker
+      - --offer-service
+      - http://offer-service:8080
+      - --snapshot
+      - /data/snapshot/customers.csv.gz
+      - --runs-dir
+      - /data/runs
+      - --generate-customers
+      - "${DEMO_CUSTOMERS:-200000}"
+    ports:
+      - "8083:8083"
+    volumes:
+      - decision-data:/data
+    depends_on:
+      offer-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8083/healthz"]
       interval: 10s
       timeout: 3s
       start_period: 60s
@@ -73,14 +105,23 @@ services:
       MAX_ATTEMPTS: "5"
       BACKOFF_BASE: 200ms
       BACKOFF_MAX: 5s
+      RUNS_DIR: /decision-data/runs
+      MC_AUDIENCE_DATA_EXTENSION_KEY: OFFER_AUDIENCES
+      MC_AUDIENCE_EVENT_DEFINITION_KEY: APIEvent-audience-ready
+      AUDIENCE_BATCH_SIZE: "500"
     ports:
       - "8082:8081"
     volumes:
       - worker-state:/data
+      # Read-only view of the engine's outputs. decision-engine starts first so the
+      # volume is created with the engine's user as owner.
+      - decision-data:/decision-data:ro
     depends_on:
       offer-service:
         condition: service_healthy
       mock-mc:
+        condition: service_healthy
+      decision-engine:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "/app/sync-worker", "healthcheck"]
@@ -107,3 +148,4 @@ services:
 volumes:
   pgdata:
   worker-state:
+  decision-data:
