@@ -1,0 +1,136 @@
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"offer-publishing-platform/sync-worker/internal/marketingcloud"
+	"offer-publishing-platform/sync-worker/internal/outbox"
+)
+
+// EventTypeOfferPublished is the only event type the worker understands.
+const EventTypeOfferPublished = "offer.published"
+
+// PermanentError marks a failure that retrying cannot fix, such as a payload
+// the worker cannot map. The event is reported as permanently failed.
+type PermanentError struct {
+	Reason string
+}
+
+func (e *PermanentError) Error() string { return e.Reason }
+
+// MarketingCloudPublisher maps an offer.published event onto Marketing Cloud:
+// first the offer row is upserted into a data extension (keyed by offer id
+// and version, so repeating it is harmless), then the journey entry event is
+// fired.
+type MarketingCloudPublisher struct {
+	Client             *marketingcloud.Client
+	DataExtensionKey   string
+	EventDefinitionKey string
+}
+
+type offerPayload struct {
+	OfferID     string `json:"offerId"`
+	Version     int    `json:"version"`
+	ContentHash string `json:"contentHash"`
+	PublishedAt string `json:"publishedAt"`
+	Offer       struct {
+		Name            string          `json:"name"`
+		ProductCode     string          `json:"productCode"`
+		DiscountPercent json.Number     `json:"discountPercent"`
+		StartDate       string          `json:"startDate"`
+		EndDate         string          `json:"endDate"`
+		BudgetCap       json.Number     `json:"budgetCap"`
+		Eligibility     json.RawMessage `json:"eligibility"`
+	} `json:"offer"`
+	Audience struct {
+		SegmentCode         string   `json:"segmentCode"`
+		Channels            []string `json:"channels"`
+		ControlGroupPercent int      `json:"controlGroupPercent"`
+	} `json:"audience"`
+}
+
+// Publish delivers one event.
+func (p *MarketingCloudPublisher) Publish(ctx context.Context, ev outbox.Event) error {
+	payload, err := decodePayload(ev)
+	if err != nil {
+		return err
+	}
+	row := marketingcloud.Row{
+		Keys: map[string]string{
+			"OfferId": payload.OfferID,
+			"Version": strconv.Itoa(payload.Version),
+		},
+		Values: map[string]any{
+			"Name":                payload.Offer.Name,
+			"ProductCode":         payload.Offer.ProductCode,
+			"DiscountPercent":     payload.Offer.DiscountPercent.String(),
+			"StartDate":           payload.Offer.StartDate,
+			"EndDate":             payload.Offer.EndDate,
+			"BudgetCap":           payload.Offer.BudgetCap.String(),
+			"Eligibility":         string(payload.Offer.Eligibility),
+			"SegmentCode":         payload.Audience.SegmentCode,
+			"Channels":            strings.Join(payload.Audience.Channels, ","),
+			"ControlGroupPercent": strconv.Itoa(payload.Audience.ControlGroupPercent),
+			"ContentHash":         payload.ContentHash,
+			"PublishedAt":         payload.PublishedAt,
+		},
+	}
+	if err := p.Client.UpsertRows(ctx, p.DataExtensionKey, []marketingcloud.Row{row}); err != nil {
+		return err
+	}
+	// The mock does not model individual customers, so the segment code
+	// stands in for the contact key of the journey entry.
+	entry := marketingcloud.JourneyEntry{
+		ContactKey:         payload.Audience.SegmentCode,
+		EventDefinitionKey: p.EventDefinitionKey,
+		Data: map[string]any{
+			"OfferId":             payload.OfferID,
+			"Version":             payload.Version,
+			"SegmentCode":         payload.Audience.SegmentCode,
+			"Channels":            payload.Audience.Channels,
+			"ControlGroupPercent": payload.Audience.ControlGroupPercent,
+		},
+	}
+	return p.Client.EnterJourney(ctx, entry)
+}
+
+func decodePayload(ev outbox.Event) (offerPayload, error) {
+	var p offerPayload
+	if ev.EventType != EventTypeOfferPublished {
+		return p, &PermanentError{Reason: fmt.Sprintf("unsupported event type %q", ev.EventType)}
+	}
+	if err := json.Unmarshal(ev.Payload, &p); err != nil {
+		return p, &PermanentError{Reason: "payload is not valid JSON: " + err.Error()}
+	}
+	var missing []string
+	if p.OfferID == "" {
+		missing = append(missing, "offerId")
+	}
+	if p.Version <= 0 {
+		missing = append(missing, "version")
+	}
+	if p.Offer.Name == "" {
+		missing = append(missing, "offer.name")
+	}
+	if p.Audience.SegmentCode == "" {
+		missing = append(missing, "audience.segmentCode")
+	}
+	if len(missing) > 0 {
+		return p, &PermanentError{Reason: "payload is missing " + strings.Join(missing, ", ")}
+	}
+	return p, nil
+}
+
+// retryable reports whether a delivery error is worth another attempt.
+func retryable(err error) bool {
+	var perm *PermanentError
+	if errors.As(err, &perm) {
+		return false
+	}
+	return marketingcloud.IsRetryable(err)
+}
