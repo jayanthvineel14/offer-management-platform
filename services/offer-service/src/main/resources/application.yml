@@ -1,0 +1,39 @@
+spring:
+  application:
+    name: offer-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/offers}
+    username: ${DB_USER:offers}
+    password: ${DB_PASSWORD:offers}
+  sql:
+    init:
+      mode: always
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+offers:
+  outbox:
+    # Failed deliveries are retried until the relay reports this many attempts,
+    # then the event is dead-lettered and the offer marked SYNC_FAILED.
+    max-attempts: ${OUTBOX_MAX_ATTEMPTS:5}
+
+logging:
+  structured:
+    format:
+      # JSON log lines (Elastic Common Schema). MDC entries such as the
+      # requestId set by RequestIdFilter are included in every line.
+      console: ecs
