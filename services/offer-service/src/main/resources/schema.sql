@@ -59,3 +59,80 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 
 CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox (status, id);
+
+-- A decision run is bound to approved offer versions; the manifest is fixed when the run is requested.
+CREATE TABLE IF NOT EXISTS decision_runs (
+    id              UUID                     PRIMARY KEY,
+    status          VARCHAR(32)              NOT NULL,
+    send_date       DATE                     NOT NULL,
+    campaign_salt   VARCHAR(64)              NOT NULL,
+    requested_by    VARCHAR(100)             NOT NULL,
+    requested_at    TIMESTAMP WITH TIME ZONE NOT NULL,
+    manifest_json   VARCHAR                  NOT NULL,
+    manifest_sha256 VARCHAR(64)              NOT NULL,
+    summary_json    VARCHAR,
+    guardrails_json VARCHAR,
+    drift_breached  BOOLEAN                  NOT NULL,
+    claimed_at      TIMESTAMP WITH TIME ZONE,
+    approved_by     VARCHAR(100),
+    approved_at     TIMESTAMP WITH TIME ZONE,
+    failure_reason  VARCHAR(1000),
+    updated_at      TIMESTAMP WITH TIME ZONE NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_decision_runs_status ON decision_runs (status, requested_at);
+
+CREATE TABLE IF NOT EXISTS decision_run_offers (
+    run_id        UUID        NOT NULL REFERENCES decision_runs (id),
+    offer_id      UUID        NOT NULL REFERENCES offers (id),
+    offer_version INTEGER     NOT NULL,
+    content_hash  VARCHAR(64) NOT NULL,
+    PRIMARY KEY (run_id, offer_id),
+    FOREIGN KEY (offer_id, offer_version) REFERENCES offer_versions (offer_id, version)
+);
+
+-- One row per offer and channel; event_id links it to its delivery event in the outbox.
+CREATE TABLE IF NOT EXISTS decision_run_audiences (
+    run_id             UUID                     NOT NULL REFERENCES decision_runs (id),
+    offer_id           UUID                     NOT NULL,
+    channel            VARCHAR(16)              NOT NULL,
+    file_name          VARCHAR(200)             NOT NULL,
+    file_sha256        VARCHAR(64)              NOT NULL,
+    row_count          BIGINT                   NOT NULL,
+    previous_row_count BIGINT,
+    status             VARCHAR(16)              NOT NULL,
+    event_id           UUID                     UNIQUE,
+    expected_rows      BIGINT,
+    accepted_rows      BIGINT,
+    last_error         VARCHAR(1000),
+    updated_at         TIMESTAMP WITH TIME ZONE NOT NULL,
+    PRIMARY KEY (run_id, offer_id, channel),
+    FOREIGN KEY (run_id, offer_id) REFERENCES decision_run_offers (run_id, offer_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_run_audiences_offer ON decision_run_audiences (offer_id, channel, status);
+
+-- Responses reported by the delivery platform, idempotent by event id.
+CREATE TABLE IF NOT EXISTS response_events (
+    event_id     VARCHAR(100)             PRIMARY KEY,
+    customer_key VARCHAR(64)              NOT NULL,
+    channel      VARCHAR(16)              NOT NULL,
+    event_type   VARCHAR(16)              NOT NULL,
+    occurred_at  TIMESTAMP WITH TIME ZONE NOT NULL,
+    offer_id     UUID,
+    run_id       UUID,
+    product_code VARCHAR(40),
+    received_at  TIMESTAMP WITH TIME ZONE NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_response_events_time ON response_events (event_type, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_response_events_run ON response_events (run_id);
+
+-- Current consent withdrawals; every later run treats the channel as not consented.
+CREATE TABLE IF NOT EXISTS consent_revocations (
+    customer_key    VARCHAR(64)              NOT NULL,
+    channel         VARCHAR(16)              NOT NULL,
+    revoked_at      TIMESTAMP WITH TIME ZONE NOT NULL,
+    source_event_id VARCHAR(100)             NOT NULL,
+    PRIMARY KEY (customer_key, channel)
+);

@@ -14,10 +14,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Map-backed repository for unit tests. */
-class InMemoryOfferRepository implements OfferRepository {
+public class InMemoryOfferRepository implements OfferRepository {
 
-    final Map<UUID, Offer> offers = new HashMap<>();
-    final Map<String, OfferVersion> versions = new HashMap<>();
+    public final Map<UUID, Offer> offers = new HashMap<>();
+    public final Map<String, OfferVersion> versions = new HashMap<>();
     final Map<String, Approval> approvals = new HashMap<>();
 
     private static String key(UUID id, int version) {

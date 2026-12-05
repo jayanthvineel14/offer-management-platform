@@ -1,0 +1,2 @@
+# Golden test data is compared byte for byte, including its SHA-256; never convert line endings.
+services/decision-engine/src/test/resources/** -text

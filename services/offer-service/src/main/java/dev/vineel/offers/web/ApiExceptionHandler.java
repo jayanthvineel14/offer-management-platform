@@ -110,7 +110,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static ResponseEntity<ProblemDetail> validationProblem(List<Violation> violations) {
         ResponseEntity<ProblemDetail> response = problem(HttpStatus.BAD_REQUEST, "Validation failed",
-                "The offer has " + violations.size() + " invalid field(s)", "validation_failed");
+                "The request has " + violations.size() + " invalid field(s)", "validation_failed");
         ProblemDetail body = response.getBody();
         if (body != null) {
             body.setProperty("errors", violations);

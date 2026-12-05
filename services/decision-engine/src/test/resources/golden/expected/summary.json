@@ -1,0 +1,447 @@
+{
+  "formatVersion": 1,
+  "runId": "golden-run",
+  "manifestSha256": "ddacff24ae93d54d9d390c6bea952bd66ab3e665cc6484083d71364abf433489",
+  "campaignSalt": "golden",
+  "sendDate": "2026-04-01",
+  "maxOffersPerCustomer": 2,
+  "contactPolicy": {
+    "coolOffDays": 14,
+    "globalMax30d": 6,
+    "channels": {
+      "EMAIL": {
+        "minDaysBetween": 3,
+        "max7d": 2,
+        "max30d": 4
+      },
+      "SMS": {
+        "minDaysBetween": 7,
+        "max7d": 1,
+        "max30d": 2
+      },
+      "PUSH": {
+        "minDaysBetween": 2,
+        "max7d": 3,
+        "max30d": 8
+      },
+      "DIRECT_MAIL": {
+        "minDaysBetween": 21,
+        "max7d": 1,
+        "max30d": 1
+      }
+    }
+  },
+  "snapshot": {
+    "sha256": "dd4dd6cfb988cc93149330285134ffbe8f26175e24e9a5c47ba606d5231731d3",
+    "asOf": "2026-03-30",
+    "rows": 27,
+    "invalidRows": 1,
+    "invalidRowSamples": [
+      "line 11: invalid province"
+    ]
+  },
+  "contactHistory": {
+    "events": 4,
+    "customers": 3
+  },
+  "offers": [
+    {
+      "offerId": "00000000-0000-4000-8000-00000000000a",
+      "version": 3,
+      "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "productCode": "CC-TRAVEL",
+      "priority": 80,
+      "valueScore": 100,
+      "audienceCap": 1000,
+      "controlGroupPercent": 0,
+      "evaluated": 27,
+      "stages": [
+        {
+          "stage": "HARD_EXCLUSION",
+          "dropped": 6,
+          "remaining": 21,
+          "reasons": {
+            "DECEASED": 1,
+            "DO_NOT_CONTACT": 1,
+            "BANKRUPTCY": 1,
+            "DELINQUENT": 1,
+            "KYC_INCOMPLETE": 1,
+            "UNDER_MINIMUM_AGE": 1
+          }
+        },
+        {
+          "stage": "CONSENT",
+          "dropped": 4,
+          "remaining": 17,
+          "reasons": {
+            "NO_CONSENT": 4
+          }
+        },
+        {
+          "stage": "PRODUCT_HOLDING",
+          "dropped": 3,
+          "remaining": 14,
+          "reasons": {
+            "ALREADY_HOLDS": 2,
+            "CONFLICTING_PRODUCT": 1,
+            "MISSING_REQUIRED_PRODUCT": 0
+          }
+        },
+        {
+          "stage": "ELIGIBILITY",
+          "dropped": 2,
+          "remaining": 12,
+          "reasons": {
+            "INELIGIBLE": 2
+          }
+        },
+        {
+          "stage": "CONTACT_POLICY",
+          "dropped": 4,
+          "remaining": 8,
+          "reasons": {
+            "COOL_OFF": 2,
+            "GLOBAL_CAP_30D": 1,
+            "CHANNEL_MIN_GAP": 1,
+            "CHANNEL_CAP_7D": 0,
+            "CHANNEL_CAP_30D": 0
+          }
+        },
+        {
+          "stage": "HOLDOUT",
+          "dropped": 0,
+          "remaining": 8,
+          "reasons": {
+            "CONTROL_GROUP": 0
+          }
+        },
+        {
+          "stage": "ARBITRATION",
+          "dropped": 1,
+          "remaining": 7,
+          "reasons": {
+            "ARBITRATION_LOST": 1
+          }
+        },
+        {
+          "stage": "AUDIENCE_CAP",
+          "dropped": 0,
+          "remaining": 7,
+          "reasons": {
+            "AUDIENCE_CAP": 0
+          }
+        }
+      ],
+      "eligibilityClauses": [
+        {
+          "clause": "creditScoreBand at least GOOD",
+          "failed": 2
+        }
+      ],
+      "channels": [
+        {
+          "channel": "EMAIL",
+          "audience": 4,
+          "dropped": {
+            "NO_CONSENT": 5,
+            "CHANNEL_MIN_GAP": 1,
+            "CHANNEL_CAP_7D": 1,
+            "CHANNEL_CAP_30D": 0,
+            "ARBITRATION_LOST": 2,
+            "AUDIENCE_CAP": 0
+          }
+        },
+        {
+          "channel": "SMS",
+          "audience": 4,
+          "dropped": {
+            "NO_CONSENT": 8,
+            "CHANNEL_MIN_GAP": 0,
+            "CHANNEL_CAP_7D": 0,
+            "CHANNEL_CAP_30D": 1,
+            "ARBITRATION_LOST": 1,
+            "AUDIENCE_CAP": 0
+          }
+        }
+      ],
+      "controlGroup": 0,
+      "audience": 7
+    },
+    {
+      "offerId": "00000000-0000-4000-8000-00000000000b",
+      "version": 1,
+      "contentHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "productCode": "GIC-TERM",
+      "priority": 50,
+      "valueScore": 40,
+      "audienceCap": 1000,
+      "controlGroupPercent": 20,
+      "evaluated": 27,
+      "stages": [
+        {
+          "stage": "HARD_EXCLUSION",
+          "dropped": 5,
+          "remaining": 22,
+          "reasons": {
+            "DECEASED": 1,
+            "DO_NOT_CONTACT": 1,
+            "BANKRUPTCY": 1,
+            "DELINQUENT": 1,
+            "KYC_INCOMPLETE": 1,
+            "UNDER_MINIMUM_AGE": 0
+          }
+        },
+        {
+          "stage": "CONSENT",
+          "dropped": 3,
+          "remaining": 19,
+          "reasons": {
+            "NO_CONSENT": 3
+          }
+        },
+        {
+          "stage": "PRODUCT_HOLDING",
+          "dropped": 0,
+          "remaining": 19,
+          "reasons": {
+            "ALREADY_HOLDS": 0,
+            "CONFLICTING_PRODUCT": 0,
+            "MISSING_REQUIRED_PRODUCT": 0
+          }
+        },
+        {
+          "stage": "ELIGIBILITY",
+          "dropped": 14,
+          "remaining": 5,
+          "reasons": {
+            "INELIGIBLE": 14
+          }
+        },
+        {
+          "stage": "CONTACT_POLICY",
+          "dropped": 0,
+          "remaining": 5,
+          "reasons": {
+            "COOL_OFF": 0,
+            "GLOBAL_CAP_30D": 0,
+            "CHANNEL_MIN_GAP": 0,
+            "CHANNEL_CAP_7D": 0,
+            "CHANNEL_CAP_30D": 0
+          }
+        },
+        {
+          "stage": "HOLDOUT",
+          "dropped": 1,
+          "remaining": 4,
+          "reasons": {
+            "CONTROL_GROUP": 1
+          }
+        },
+        {
+          "stage": "ARBITRATION",
+          "dropped": 2,
+          "remaining": 2,
+          "reasons": {
+            "ARBITRATION_LOST": 2
+          }
+        },
+        {
+          "stage": "AUDIENCE_CAP",
+          "dropped": 0,
+          "remaining": 2,
+          "reasons": {
+            "AUDIENCE_CAP": 0
+          }
+        }
+      ],
+      "eligibilityClauses": [
+        {
+          "clause": "age >= 55",
+          "failed": 14
+        }
+      ],
+      "channels": [
+        {
+          "channel": "EMAIL",
+          "audience": 0,
+          "dropped": {
+            "NO_CONSENT": 5,
+            "CHANNEL_MIN_GAP": 0,
+            "CHANNEL_CAP_7D": 0,
+            "CHANNEL_CAP_30D": 0,
+            "ARBITRATION_LOST": 3,
+            "AUDIENCE_CAP": 0
+          }
+        },
+        {
+          "channel": "DIRECT_MAIL",
+          "audience": 2,
+          "dropped": {
+            "NO_CONSENT": 18,
+            "CHANNEL_MIN_GAP": 0,
+            "CHANNEL_CAP_7D": 0,
+            "CHANNEL_CAP_30D": 0,
+            "ARBITRATION_LOST": 1,
+            "AUDIENCE_CAP": 0
+          }
+        }
+      ],
+      "controlGroup": 1,
+      "audience": 2
+    },
+    {
+      "offerId": "00000000-0000-4000-8000-00000000000c",
+      "version": 2,
+      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "productCode": "MTG-RENEWAL",
+      "priority": 80,
+      "valueScore": 200,
+      "audienceCap": 2,
+      "controlGroupPercent": 0,
+      "evaluated": 27,
+      "stages": [
+        {
+          "stage": "HARD_EXCLUSION",
+          "dropped": 6,
+          "remaining": 21,
+          "reasons": {
+            "DECEASED": 1,
+            "DO_NOT_CONTACT": 1,
+            "BANKRUPTCY": 1,
+            "DELINQUENT": 1,
+            "KYC_INCOMPLETE": 1,
+            "UNDER_MINIMUM_AGE": 1
+          }
+        },
+        {
+          "stage": "CONSENT",
+          "dropped": 5,
+          "remaining": 16,
+          "reasons": {
+            "NO_CONSENT": 5
+          }
+        },
+        {
+          "stage": "PRODUCT_HOLDING",
+          "dropped": 13,
+          "remaining": 3,
+          "reasons": {
+            "ALREADY_HOLDS": 0,
+            "CONFLICTING_PRODUCT": 0,
+            "MISSING_REQUIRED_PRODUCT": 13
+          }
+        },
+        {
+          "stage": "ELIGIBILITY",
+          "dropped": 0,
+          "remaining": 3,
+          "reasons": {
+            "INELIGIBLE": 0
+          }
+        },
+        {
+          "stage": "CONTACT_POLICY",
+          "dropped": 0,
+          "remaining": 3,
+          "reasons": {
+            "COOL_OFF": 0,
+            "GLOBAL_CAP_30D": 0,
+            "CHANNEL_MIN_GAP": 0,
+            "CHANNEL_CAP_7D": 0,
+            "CHANNEL_CAP_30D": 0
+          }
+        },
+        {
+          "stage": "HOLDOUT",
+          "dropped": 0,
+          "remaining": 3,
+          "reasons": {
+            "CONTROL_GROUP": 0
+          }
+        },
+        {
+          "stage": "ARBITRATION",
+          "dropped": 0,
+          "remaining": 3,
+          "reasons": {
+            "ARBITRATION_LOST": 0
+          }
+        },
+        {
+          "stage": "AUDIENCE_CAP",
+          "dropped": 1,
+          "remaining": 2,
+          "reasons": {
+            "AUDIENCE_CAP": 1
+          }
+        }
+      ],
+      "eligibilityClauses": [],
+      "channels": [
+        {
+          "channel": "EMAIL",
+          "audience": 2,
+          "dropped": {
+            "NO_CONSENT": 5,
+            "CHANNEL_MIN_GAP": 0,
+            "CHANNEL_CAP_7D": 0,
+            "CHANNEL_CAP_30D": 0,
+            "ARBITRATION_LOST": 0,
+            "AUDIENCE_CAP": 1
+          }
+        }
+      ],
+      "controlGroup": 0,
+      "audience": 2
+    }
+  ],
+  "files": {
+    "audiences": [
+      {
+        "offerId": "00000000-0000-4000-8000-00000000000a",
+        "channel": "EMAIL",
+        "file": "audience-00000000-0000-4000-8000-00000000000a-EMAIL.csv",
+        "rows": 4,
+        "sha256": "adc6bddeac4fc1118cb7039f94f7614adfaa29f7ba8bbc6e4902d20b8f9b0416"
+      },
+      {
+        "offerId": "00000000-0000-4000-8000-00000000000a",
+        "channel": "SMS",
+        "file": "audience-00000000-0000-4000-8000-00000000000a-SMS.csv",
+        "rows": 4,
+        "sha256": "d73d8165748947b14b99b8914fd84c9af00cdd5492ed3dd9cc123c8bc830df58"
+      },
+      {
+        "offerId": "00000000-0000-4000-8000-00000000000b",
+        "channel": "EMAIL",
+        "file": "audience-00000000-0000-4000-8000-00000000000b-EMAIL.csv",
+        "rows": 0,
+        "sha256": "bcc50ac280c5875f055ec8862f18b974a4798959cf5ba8baddde580282e0d4c8"
+      },
+      {
+        "offerId": "00000000-0000-4000-8000-00000000000b",
+        "channel": "DIRECT_MAIL",
+        "file": "audience-00000000-0000-4000-8000-00000000000b-DIRECT_MAIL.csv",
+        "rows": 2,
+        "sha256": "6d57626728a3f2993b6f6f728f38c598ff4cbf2de73eefe88d13f5afa73d2ead"
+      },
+      {
+        "offerId": "00000000-0000-4000-8000-00000000000c",
+        "channel": "EMAIL",
+        "file": "audience-00000000-0000-4000-8000-00000000000c-EMAIL.csv",
+        "rows": 2,
+        "sha256": "310f70f504d2d4a5a1d1cdfb4bf5c7eff3e2fdbc7c36f75bb531daa035b5c8aa"
+      }
+    ],
+    "controlGroup": {
+      "file": "control-group.csv",
+      "rows": 1,
+      "sha256": "cdb956ae215cc56af17a880330ff7d8f403e5cc9ae6924fdc5123ff60dcefcea"
+    }
+  },
+  "totals": {
+    "customers": 27,
+    "contacts": 12,
+    "controlGroupRows": 1
+  }
+}

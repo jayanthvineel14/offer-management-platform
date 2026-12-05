@@ -66,11 +66,13 @@ class ContactHistoryTest {
         String k = TestSupport.key(2);
         ContactHistory history = load(products,
                 k + ",SMS,UNSUBSCRIBED,2026-03-25,",
+                k + ",PUSH,UNSUBSCRIBED,2026-04-01,",
                 k + ",,APPLIED,2026-03-26,CC-TRAVEL",
                 k + ",,APPLIED,2026-03-26,HISA");
         Customer c = TestSupport.customer(k);
         history.applyTo(c);
         assertFalse(c.hasConsent(Channel.SMS));
+        assertFalse(c.hasConsent(Channel.PUSH), "a withdrawal on the send date still applies");
         assertTrue(c.hasConsent(Channel.EMAIL));
         assertEquals(travel, c.holdings, "codes the run does not track are ignored");
 

@@ -40,18 +40,21 @@ class GoldenDatasetTest {
         return drops;
     }
 
+    /**
+     * Audiences, control group and summary must match byte for byte. The
+     * summary pins the format offer-service parses; its contract test reads
+     * the same file.
+     */
     @Test
-    void audiencesAndControlGroupMatchTheExpectedFiles() throws IOException {
+    void outputsMatchTheExpectedFiles() throws IOException {
         Path dir = TestSupport.tempDir();
         try {
             Path out = dir.resolve("out");
             run(out, 2, 4);
             Path expected = golden("expected");
-            List<String> names = new ArrayList<>(TestSupport.fileNames(expected));
-            names.add(DecisionEngine.SUMMARY_FILE);
-            names.sort(null);
+            List<String> names = TestSupport.fileNames(expected);
             assertEquals(names, TestSupport.fileNames(out));
-            for (String name : TestSupport.fileNames(expected)) {
+            for (String name : names) {
                 assertEquals(Files.readString(expected.resolve(name)), Files.readString(out.resolve(name)), name);
             }
             Path single = dir.resolve("single");

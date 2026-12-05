@@ -36,7 +36,6 @@ public final class OfferService {
 
     public static final String EVENT_OFFER_PUBLISHED = "offer.published";
     public static final int MAX_PENDING_BATCH = 100;
-    static final int MAX_USER_LENGTH = 100;
     static final int MAX_ERROR_LENGTH = 1000;
 
     private final OfferRepository offers;
@@ -333,15 +332,7 @@ public final class OfferService {
     }
 
     private static String requireUser(String user) {
-        if (user == null || user.isBlank()) {
-            throw new ValidationException(List.of(new Violation("X-User", "header is required")));
-        }
-        String trimmed = user.trim();
-        if (trimmed.length() > MAX_USER_LENGTH) {
-            throw new ValidationException(List.of(
-                    new Violation("X-User", "must be at most " + MAX_USER_LENGTH + " characters")));
-        }
-        return trimmed;
+        return Users.require(user);
     }
 
     private static String truncate(String reason) {

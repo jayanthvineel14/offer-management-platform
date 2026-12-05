@@ -10,9 +10,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Insertion-ordered outbox for unit tests. */
-class InMemoryOutboxRepository implements OutboxRepository {
+public class InMemoryOutboxRepository implements OutboxRepository {
 
-    final Map<UUID, OutboxEvent> events = new LinkedHashMap<>();
+    public final Map<UUID, OutboxEvent> events = new LinkedHashMap<>();
 
     @Override
     public void insert(OutboxEvent event) {

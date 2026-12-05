@@ -4,5 +4,7 @@ package dev.vineel.offers.domain;
 public enum OutboxStatus {
     PENDING,
     SENT,
-    DEAD_LETTERED
+    DEAD_LETTERED,
+    /** Withdrawn before delivery, for example because another audience of the same run failed. */
+    CANCELLED
 }

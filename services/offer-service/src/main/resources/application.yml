@@ -32,8 +32,19 @@ management:
 offers:
   outbox:
     # Failed deliveries are retried until the relay reports this many attempts,
-    # then the event is dead-lettered and the offer marked SYNC_FAILED.
+    # then the event is dead-lettered and the offer (or decision run) marked failed.
     max-attempts: ${OUTBOX_MAX_ATTEMPTS:5}
+  decisioning:
+    # An audience that grew or shrank by more than this since its last delivery
+    # needs approval by someone other than the person who requested the run.
+    drift-threshold-percent: ${DRIFT_THRESHOLD_PERCENT:20}
+    # Platform ceiling on customers per offer and run, on top of each offer's own cap.
+    max-audience-per-offer: ${MAX_AUDIENCE_PER_OFFER:2000000}
+    # A run claimed by an engine that stops answering can be claimed again after this (ISO-8601).
+    claim-lease: ${RUN_CLAIM_LEASE:PT30M}
+  delivery:
+    # Internal test contacts added to every audience delivery, comma-separated. Delivery is blocked when empty.
+    seed-keys: ${SEED_KEYS:seed-marketing-qa,seed-compliance-review}
 
 logging:
   structured:

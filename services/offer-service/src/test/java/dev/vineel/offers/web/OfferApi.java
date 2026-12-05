@@ -28,6 +28,11 @@ final class OfferApi {
     }
 
     static void clean(JdbcClient jdbc) {
+        jdbc.sql("DELETE FROM decision_run_audiences").update();
+        jdbc.sql("DELETE FROM decision_run_offers").update();
+        jdbc.sql("DELETE FROM decision_runs").update();
+        jdbc.sql("DELETE FROM response_events").update();
+        jdbc.sql("DELETE FROM consent_revocations").update();
         jdbc.sql("DELETE FROM outbox").update();
         jdbc.sql("DELETE FROM approvals").update();
         jdbc.sql("DELETE FROM offer_versions").update();
@@ -123,6 +128,14 @@ final class OfferApi {
     String publishedEventId(String body) throws Exception {
         String id = approvedOffer(body);
         return read(publish(id, MAKER, "\"1\"").andExpect(status().isAccepted())).get("eventId").asText();
+    }
+
+    /** Creates, approves and publishes an offer, then acknowledges the publish event so the offer is LIVE. */
+    String liveOffer(String body) throws Exception {
+        String id = approvedOffer(body);
+        String eventId = read(publish(id, MAKER, "\"1\"").andExpect(status().isAccepted())).get("eventId").asText();
+        ack(eventId).andExpect(status().isOk());
+        return id;
     }
 
     JsonNode read(ResultActions result) throws Exception {

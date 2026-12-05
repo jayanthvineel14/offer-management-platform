@@ -23,7 +23,7 @@ import java.util.Map;
  *   <li>{@code SENT} counts as a contact on its channel and as the latest offer;
  *       only sends after the snapshot date add to the 7- and 30-day counts,
  *       because earlier ones are already in the snapshot</li>
- *   <li>{@code UNSUBSCRIBED} withdraws consent on its channel</li>
+ *   <li>{@code UNSUBSCRIBED} withdraws consent on its channel, whatever its date</li>
  *   <li>{@code APPLIED} marks the product as held, so it is not offered again</li>
  *   <li>{@code OPENED} and {@code CLICKED} are kept by offer-service for reporting and ignored here</li>
  * </ul>
@@ -85,7 +85,9 @@ public final class ContactHistory {
                 } catch (DateTimeException e) {
                     throw new IOException("contact history line " + lineNo + ": invalid event_date", e);
                 }
-                if (date >= send) {
+                // A withdrawal of consent applies whenever it happened; other events
+                // on or after the send date belong to a later run.
+                if (date >= send && !f[2].equals("UNSUBSCRIBED")) {
                     continue;
                 }
                 Entry entry = entries.computeIfAbsent(f[0], k -> new Entry());

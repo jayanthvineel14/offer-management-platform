@@ -182,7 +182,7 @@ describe('OfferBuilder', () => {
     update.flush(
       {
         title: 'Validation failed',
-        detail: 'The offer has 2 invalid field(s)',
+        detail: 'The request has 2 invalid field(s)',
         code: 'validation_failed',
         errors: [
           { field: 'terms.introRate', message: 'must be between 0 and 1.99' },
