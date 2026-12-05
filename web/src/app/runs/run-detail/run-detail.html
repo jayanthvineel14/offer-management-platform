@@ -1,0 +1,198 @@
+<section class="page">
+  <p><a routerLink="/runs">All decision runs</a></p>
+
+  @if (run(); as r) {
+    <header class="page-header">
+      <div>
+        <h1>Decision run for {{ r.sendDate }}</h1>
+        <p class="muted">
+          Requested by {{ r.requestedBy }}, campaign salt <code>{{ r.campaignSalt }}</code>
+        </p>
+      </div>
+      <app-run-status-badge [status]="r.status" />
+    </header>
+
+    @if (error(); as message) {
+      <p class="alert" role="alert">{{ message }}</p>
+    }
+    @if (r.failureReason) {
+      <p class="alert">{{ r.failureReason }}</p>
+    }
+    @if (r.status === 'REQUESTED' || r.status === 'RUNNING') {
+      <p class="notice">
+        The decision engine is working through the customer snapshot.
+        @if (watching()) {
+          <span>This page updates automatically.</span>
+        }
+      </p>
+    }
+    @if (r.status === 'BLOCKED') {
+      <p class="alert">
+        A guardrail failed, so this run cannot be delivered. Cancel it and start a new one.
+      </p>
+    }
+    @if (r.driftBreached && r.status === 'AWAITING_APPROVAL') {
+      <p class="notice drift" role="status">
+        At least one audience changed size by more than the allowed drift since its last delivery.
+        Someone other than {{ r.requestedBy }} has to approve this run.
+      </p>
+    }
+
+    @if (can('APPROVE_DELIVERY') || can('CANCEL')) {
+      <div class="actions">
+        @if (can('APPROVE_DELIVERY')) {
+          <button
+            type="button"
+            class="button primary"
+            (click)="approve()"
+            [disabled]="busy() || needsAnotherApprover()"
+          >
+            Approve delivery
+          </button>
+        }
+        @if (can('CANCEL')) {
+          <button type="button" class="button" (click)="cancel()" [disabled]="busy()">
+            Cancel run
+          </button>
+        }
+      </div>
+      @if (can('APPROVE_DELIVERY') && needsAnotherApprover()) {
+        <p class="muted">You requested this run. Switch to another user to approve it.</p>
+      }
+    }
+
+    <h2>Guardrails</h2>
+    @if (r.guardrails.length === 0) {
+      <p class="muted">Guardrails are checked when the engine finishes.</p>
+    } @else {
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Check</th>
+            <th>Applies to</th>
+            <th>Outcome</th>
+            <th>Detail</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (g of r.guardrails; track $index) {
+            <tr
+              [class.failed]="g.outcome === 'FAIL'"
+              [class.warning]="g.outcome === 'NEEDS_SECOND_APPROVAL'"
+            >
+              <td>
+                <code>{{ g.code }}</code>
+              </td>
+              <td>{{ subject(g) }}</td>
+              <td>{{ g.outcome === 'NEEDS_SECOND_APPROVAL' ? 'Second approval' : g.outcome }}</td>
+              <td>{{ g.detail }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+
+    <h2>Audiences</h2>
+    @if (r.audiences.length === 0) {
+      <p class="muted">No audiences yet.</p>
+    } @else {
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Offer</th>
+            <th>Channel</th>
+            <th class="number">Customers</th>
+            <th class="number">Last delivery</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (a of r.audiences; track a.fileName) {
+            <tr>
+              <td>{{ offerName(a.offerId) }}</td>
+              <td>{{ a.channel }}</td>
+              <td class="number">{{ a.rowCount | number }}</td>
+              <td class="number">
+                {{ a.previousRowCount === null ? 'none' : (a.previousRowCount | number) }}
+              </td>
+              <td>{{ a.status }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      @if (r.approvedBy) {
+        <p>
+          Approved by {{ r.approvedBy }}.
+          <a [routerLink]="['/runs', r.id, 'delivery']">Delivery status</a>
+        </p>
+      }
+    }
+
+    @if (r.summary; as summary) {
+      <h2>Funnel</h2>
+      <p class="muted">
+        Snapshot as of {{ summary.snapshot.asOf }}: {{ summary.snapshot.rows | number }} customers,
+        {{ summary.snapshot.invalidRows | number }} rows rejected.
+        {{ summary.totals.contacts | number }} contacts planned,
+        {{ summary.totals.controlGroupRows | number }} held out as control.
+      </p>
+      @for (f of funnels(); track f.offerId) {
+        <article class="funnel">
+          <h3>
+            {{ f.name }} <span class="muted">{{ f.productCode }}</span>
+          </h3>
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Stage</th>
+                <th class="number">Removed</th>
+                <th class="number">Remaining</th>
+                <th>Reasons</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Evaluated</td>
+                <td class="number"></td>
+                <td class="number">{{ f.evaluated | number }}</td>
+                <td></td>
+              </tr>
+              @for (stage of f.stages; track stage.stage) {
+                <tr>
+                  <td>{{ stageLabel(stage.stage) }}</td>
+                  <td class="number">{{ stage.dropped | number }}</td>
+                  <td class="number">{{ stage.remaining | number }}</td>
+                  <td>
+                    @for (reason of reasons(stage); track reason.code) {
+                      <span class="reason"
+                        ><code>{{ reason.code }}</code> {{ reason.count | number }}</span
+                      >
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          @if (f.eligibilityClauses.length > 0) {
+            <p class="muted">Eligibility clauses that removed customers:</p>
+            <ul>
+              @for (c of f.eligibilityClauses; track c.clause) {
+                <li>{{ c.clause }}: {{ c.failed | number }}</li>
+              }
+            </ul>
+          }
+          <p>
+            Audience {{ f.audience | number }}, control group {{ f.controlGroup | number }}.
+            @for (c of f.channels; track c.channel) {
+              <span class="reason">{{ c.channel }} {{ c.audience | number }}</span>
+            }
+          </p>
+        </article>
+      }
+    }
+  } @else if (error(); as message) {
+    <p class="alert" role="alert">{{ message }}</p>
+  } @else {
+    <p class="muted">Loading run...</p>
+  }
+</section>

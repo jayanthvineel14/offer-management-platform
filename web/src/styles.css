@@ -155,3 +155,30 @@ select.ng-invalid.ng-touched {
   background: var(--danger-bg);
   color: var(--danger);
 }
+.badge-run-requested,
+.badge-run-running {
+  background: #f0e8ff;
+  color: #5b2bb5;
+}
+.badge-run-awaiting-approval {
+  background: #fff7e6;
+  color: #8a5300;
+}
+.badge-run-delivering {
+  background: #e6f4ff;
+  color: #0b5cad;
+}
+.badge-run-delivered {
+  background: #e7f6ec;
+  color: #18794e;
+}
+.badge-run-blocked,
+.badge-run-failed,
+.badge-run-rejected {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.badge-run-cancelled {
+  background: #eef2f6;
+  color: #3e4c59;
+}

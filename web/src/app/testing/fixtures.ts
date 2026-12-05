@@ -1,4 +1,5 @@
 import { ChannelLimit, Offer, Product } from '../core/models';
+import { DecisionRun, EngineSummary } from '../core/decision-run-models';
 
 /** Products and channel limits as the API returns them, trimmed to what the tests need. */
 export const PRODUCTS: Product[] = [
@@ -178,6 +179,113 @@ export function offer(overrides: Partial<Offer> = {}): Offer {
     allowedActions: ['EDIT', 'PUBLISH'],
     createdAt: '2026-03-01T10:00:00Z',
     updatedAt: '2026-03-02T10:00:00Z',
+    ...overrides,
+  };
+}
+
+export const RUN_OFFER_ID = '00000000-0000-4000-8000-00000000000a';
+
+/** A trimmed copy of the decision engine's golden summary.json for one offer. */
+export function engineSummary(): EngineSummary {
+  return {
+    snapshot: { asOf: '2026-03-30', rows: 27, invalidRows: 1 },
+    offers: [
+      {
+        offerId: RUN_OFFER_ID,
+        productCode: 'CC-TRAVEL',
+        evaluated: 27,
+        stages: [
+          {
+            stage: 'HARD_EXCLUSION',
+            dropped: 6,
+            remaining: 21,
+            reasons: { DECEASED: 1, DO_NOT_CONTACT: 1, BANKRUPTCY: 1, DELINQUENT: 3 },
+          },
+          { stage: 'CONSENT', dropped: 4, remaining: 17, reasons: { NO_CONSENT: 4 } },
+          {
+            stage: 'PRODUCT_HOLDING',
+            dropped: 3,
+            remaining: 14,
+            reasons: { ALREADY_HOLDS: 2, CONFLICTING_PRODUCT: 1, MISSING_REQUIRED_PRODUCT: 0 },
+          },
+          { stage: 'ELIGIBILITY', dropped: 2, remaining: 12, reasons: { INELIGIBLE: 2 } },
+        ],
+        eligibilityClauses: [{ clause: 'creditScoreBand at least GOOD', failed: 2 }],
+        channels: [
+          { channel: 'EMAIL', audience: 4, dropped: { NO_CONSENT: 5 } },
+          { channel: 'SMS', audience: 4, dropped: { NO_CONSENT: 8 } },
+        ],
+        controlGroup: 0,
+        audience: 7,
+      },
+    ],
+    totals: { customers: 27, contacts: 12, controlGroupRows: 1 },
+  };
+}
+
+export function decisionRun(overrides: Partial<DecisionRun> = {}): DecisionRun {
+  return {
+    id: 'run-1',
+    status: 'AWAITING_APPROVAL',
+    sendDate: '2026-04-01',
+    campaignSalt: '2026-04',
+    requestedBy: 'alice.analyst',
+    requestedAt: '2026-03-31T09:00:00Z',
+    manifestSha256: 'ddacff24ae93d54d9d390c6bea952bd66ab3e665cc6484083d71364abf433489',
+    claimedAt: '2026-03-31T09:00:05Z',
+    approvedBy: null,
+    approvedAt: null,
+    failureReason: null,
+    driftBreached: false,
+    offers: [
+      {
+        offerId: RUN_OFFER_ID,
+        version: 3,
+        contentHash: 'aaaa',
+        name: 'Travel Rewards Card',
+        productCode: 'CC-TRAVEL',
+        channels: ['EMAIL', 'SMS'],
+      },
+    ],
+    guardrails: [
+      {
+        code: 'OFFER_UNCHANGED',
+        outcome: 'PASS',
+        offerId: RUN_OFFER_ID,
+        channel: null,
+        detail: 'version 3 is still the approved live version',
+      },
+    ],
+    audiences: [
+      {
+        offerId: RUN_OFFER_ID,
+        channel: 'EMAIL',
+        fileName: `audience-${RUN_OFFER_ID}-EMAIL.csv`,
+        rowCount: 4,
+        previousRowCount: null,
+        status: 'PENDING',
+        expectedRows: null,
+        acceptedRows: null,
+        lastError: null,
+        updatedAt: '2026-03-31T09:01:00Z',
+      },
+      {
+        offerId: RUN_OFFER_ID,
+        channel: 'SMS',
+        fileName: `audience-${RUN_OFFER_ID}-SMS.csv`,
+        rowCount: 4,
+        previousRowCount: null,
+        status: 'PENDING',
+        expectedRows: null,
+        acceptedRows: null,
+        lastError: null,
+        updatedAt: '2026-03-31T09:01:00Z',
+      },
+    ],
+    responses: [],
+    summary: engineSummary(),
+    allowedActions: ['APPROVE_DELIVERY', 'CANCEL'],
+    updatedAt: '2026-03-31T09:01:00Z',
     ...overrides,
   };
 }

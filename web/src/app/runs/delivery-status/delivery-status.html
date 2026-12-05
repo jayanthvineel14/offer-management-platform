@@ -1,0 +1,100 @@
+<section class="page">
+  @if (run(); as r) {
+    <p><a [routerLink]="['/runs', r.id]">Back to the run</a></p>
+    <header class="page-header">
+      <div>
+        <h1>Delivery for {{ r.sendDate }}</h1>
+        <p class="muted">
+          {{ totals().delivered }} of {{ totals().all }} audiences delivered
+          @if (r.approvedBy) {
+            <span>, approved by {{ r.approvedBy }}</span>
+          }
+        </p>
+      </div>
+      <app-run-status-badge [status]="r.status" />
+    </header>
+
+    @if (error(); as message) {
+      <p class="alert" role="alert">{{ message }}</p>
+    }
+    @if (r.failureReason) {
+      <p class="alert">{{ r.failureReason }}</p>
+    }
+    @if (r.status === 'DELIVERING') {
+      <p class="notice">
+        sync-worker is uploading audiences to Marketing Cloud.
+        @if (watching()) {
+          <span>This page updates automatically.</span>
+        }
+      </p>
+    }
+    @if (r.status === 'AWAITING_APPROVAL' || r.status === 'BLOCKED') {
+      <p class="notice">Nothing is sent until the run is approved for delivery.</p>
+    }
+
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Offer</th>
+          <th>Channel</th>
+          <th class="number">Decided</th>
+          <th class="number">Expected with seeds</th>
+          <th class="number">Accepted</th>
+          <th>Status</th>
+          <th>Error</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (a of r.audiences; track a.fileName) {
+          <tr [class.failed]="a.status === 'FAILED'">
+            <td>{{ offerName(a.offerId) }}</td>
+            <td>{{ a.channel }}</td>
+            <td class="number">{{ a.rowCount | number }}</td>
+            <td class="number">{{ a.expectedRows === null ? '' : (a.expectedRows | number) }}</td>
+            <td class="number" [class.mismatch]="mismatch(a.expectedRows, a.acceptedRows)">
+              {{ a.acceptedRows === null ? '' : (a.acceptedRows | number) }}
+            </td>
+            <td>{{ a.status }}</td>
+            <td>{{ a.lastError }}</td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="7" class="muted">This run has no audiences.</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+
+    <h2>Responses</h2>
+    @if (responseRows().length === 0) {
+      <p class="muted">No responses reported yet.</p>
+    } @else {
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Offer</th>
+            <th>Channel</th>
+            @for (type of responseTypes; track type) {
+              <th class="number">{{ type }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of responseRows(); track row.offer + row.channel) {
+            <tr>
+              <td>{{ row.offer }}</td>
+              <td>{{ row.channel }}</td>
+              @for (type of responseTypes; track type) {
+                <td class="number">{{ row.counts[type] | number }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  } @else if (error(); as message) {
+    <p class="alert" role="alert">{{ message }}</p>
+  } @else {
+    <p class="muted">Loading delivery status...</p>
+  }
+</section>

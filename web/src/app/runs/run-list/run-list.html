@@ -1,0 +1,95 @@
+<section class="page">
+  <header class="page-header">
+    <h1>Decision runs</h1>
+  </header>
+
+  @if (error(); as message) {
+    <p class="alert" role="alert">{{ message }}</p>
+  }
+
+  <form class="card" [formGroup]="form" (ngSubmit)="start()" novalidate>
+    <h2>Start a run</h2>
+    <p class="muted">
+      A run decides which customers receive the selected live offers on the send date. It is bound
+      to each offer's approved version; editing an offer afterwards stops its delivery.
+    </p>
+    @if (liveOffers().length === 0) {
+      <p class="muted">No live offers yet. Publish an approved offer first.</p>
+    } @else {
+      <div class="offer-choices" role="group" aria-label="Offers">
+        @for (offer of liveOffers(); track offer.id) {
+          <label class="check">
+            <input
+              type="checkbox"
+              [checked]="isSelected(offer.id)"
+              (change)="toggleOffer(offer.id, $any($event.target).checked)"
+            />
+            {{ offer.name }}
+            <span class="muted"
+              >{{ offer.productCode }}, v{{ offer.version }}, {{ offer.startDate }} to
+              {{ offer.endDate }}</span
+            >
+          </label>
+        }
+      </div>
+    }
+    @if (form.controls.offerIds.touched && form.controls.offerIds.invalid) {
+      <small class="error">Choose at least one offer</small>
+    }
+    <div class="row">
+      <label class="field">
+        <span>Send date</span>
+        <input type="date" formControlName="sendDate" />
+      </label>
+      <label class="field">
+        <span>Campaign salt (optional; keeps the control group stable across runs)</span>
+        <input formControlName="campaignSalt" placeholder="spring-2026" autocomplete="off" />
+        @if (form.controls.campaignSalt.touched && form.controls.campaignSalt.invalid) {
+          <small class="error">Use 3 to 64 lower-case letters, digits and -</small>
+        }
+      </label>
+    </div>
+    <div class="actions">
+      <button type="submit" class="button primary" [disabled]="starting()">
+        {{ starting() ? 'Starting...' : 'Start run' }}
+      </button>
+    </div>
+  </form>
+
+  <h2>Recent runs</h2>
+  @if (runs(); as list) {
+    @if (list.length === 0) {
+      <p class="muted">No runs yet.</p>
+    } @else {
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Send date</th>
+            <th>Campaign</th>
+            <th>Requested by</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (run of list; track run.id) {
+            <tr>
+              <td>
+                <a [routerLink]="['/runs', run.id]">{{ run.sendDate }}</a>
+              </td>
+              <td>{{ run.campaignSalt }}</td>
+              <td>{{ run.requestedBy }}</td>
+              <td>
+                <app-run-status-badge [status]="run.status" />
+                @if (run.driftBreached && run.status === 'AWAITING_APPROVAL') {
+                  <span class="muted">drift</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  } @else if (!error()) {
+    <p class="muted">Loading runs...</p>
+  }
+</section>
