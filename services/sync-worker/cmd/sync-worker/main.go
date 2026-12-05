@@ -16,14 +16,14 @@ import (
 	"syscall"
 	"time"
 
-	"offer-publishing-platform/sync-worker/internal/config"
-	"offer-publishing-platform/sync-worker/internal/healthcheck"
-	"offer-publishing-platform/sync-worker/internal/idempotency"
-	"offer-publishing-platform/sync-worker/internal/marketingcloud"
-	"offer-publishing-platform/sync-worker/internal/metrics"
-	"offer-publishing-platform/sync-worker/internal/outbox"
-	"offer-publishing-platform/sync-worker/internal/retry"
-	"offer-publishing-platform/sync-worker/internal/worker"
+	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/config"
+	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/healthcheck"
+	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/idempotency"
+	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/marketingcloud"
+	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/metrics"
+	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/outbox"
+	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/retry"
+	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/worker"
 )
 
 func main() {
