@@ -1,0 +1,103 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  java:
+    name: offer-service (Java 17, Maven)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/offer-service
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+          cache-dependency-path: services/offer-service/pom.xml
+      - name: Build and test
+        run: mvn -B verify
+
+  go:
+    name: sync-worker (Go)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/sync-worker
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: services/sync-worker/go.mod
+          # Standard library only: there is no go.sum to key a module cache on.
+          cache: false
+      - name: go vet
+        run: go vet ./...
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: go test
+        run: go test -race ./...
+
+  web:
+    name: web (Angular)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Formatting
+        run: npm run format:check
+      - name: Unit tests (Vitest, jsdom)
+        run: npm test -- --watch=false
+      - name: Production build
+        run: npm run build
+
+  shellcheck:
+    name: scripts (shellcheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
+
+  docker:
+    name: Docker images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate compose file
+        run: docker compose config --quiet
+      - name: Lint Dockerfiles
+        run: |
+          for dockerfile in services/offer-service/Dockerfile services/sync-worker/Dockerfile \
+            services/sync-worker/Dockerfile.mock-mc web/Dockerfile; do
+            echo "hadolint $dockerfile"
+            docker run --rm -i hadolint/hadolint:v2.12.0 < "$dockerfile"
+          done
+      - name: Build all images
+        run: docker compose build
