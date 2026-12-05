@@ -274,3 +274,44 @@ func (f offerPublisherFunc) Publish(context.Context, outbox.Event) (outbox.Ack, 
 	f()
 	return outbox.Ack{}, nil
 }
+
+// TestTheEngineGoldenAudienceFileUploads reads an audience file exactly as
+// decision-engine writes it (the engine's golden test pins the same bytes), so
+// a change to the engine's output format breaks this test too.
+func TestTheEngineGoldenAudienceFileUploads(t *testing.T) {
+	const offerID = "00000000-0000-4000-8000-00000000000a"
+	golden := filepath.Join("..", "..", "..", "decision-engine", "src", "test", "resources", "golden", "expected",
+		"audience-"+offerID+"-EMAIL.csv")
+	content, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("read the engine's golden audience: %v", err)
+	}
+	h := newAudienceHarness(t, nil)
+	name := "golden-run/audience-" + offerID + "-EMAIL.csv"
+	path := filepath.Join(h.runsDir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(content)
+	rows := int64(strings.Count(string(content), "\n") - 1)
+
+	ack, err := h.publisher.Publish(context.Background(),
+		audienceEvent("golden", "golden-run", offerID, name, hex.EncodeToString(sum[:]), rows, seeds))
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if want := rows + int64(len(seeds)); ack.AcceptedRows == nil || *ack.AcceptedRows != want {
+		t.Fatalf("accepted rows = %v, want %d", ack.AcceptedRows, want)
+	}
+	for _, row := range h.mc.State().Rows {
+		if row.Values["IsSeed"] == true {
+			continue
+		}
+		if len(fmt.Sprint(row.Keys["CustomerKey"])) != 32 || row.Values["language"] == nil || row.Values["province"] == nil {
+			t.Fatalf("row does not carry the key and personalization fields: %+v", row)
+		}
+	}
+}

@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -100,7 +101,7 @@ public final class RunWorker {
             String manifestJson = client.manifest(runId);
             RunManifest manifest = RunManifest.parse(manifestJson);
             if (!manifest.runId().equals(runId)) {
-                throw new ManifestException(java.util.List.of("manifest is for run " + manifest.runId()));
+                throw new ManifestException(List.of("manifest is for run " + manifest.runId()));
             }
             history = Files.createTempFile("history-" + runId, ".csv");
             client.history(runId, history);

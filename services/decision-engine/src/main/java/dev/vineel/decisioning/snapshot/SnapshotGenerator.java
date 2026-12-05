@@ -9,6 +9,7 @@ import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
@@ -47,14 +48,19 @@ public final class SnapshotGenerator {
         }
     }
 
-    /** Writes {@code customers} rows plus the control file. A path ending in .gz is compressed. */
+    /**
+     * Writes {@code customers} rows plus the control file. A path ending in .gz
+     * is compressed. Rows go to a {@code .part} file that is renamed only once
+     * complete, so an interrupted run never leaves a snapshot that looks usable.
+     */
     public static void generate(Path out, long customers, long seed, LocalDate asOf) throws IOException {
         SnapshotGenerator generator = new SnapshotGenerator(seed, asOf);
         Path parent = out.toAbsolutePath().getParent();
         if (parent != null) {
             Files.createDirectories(parent);
         }
-        try (OutputStream file = Files.newOutputStream(out);
+        Path partial = out.resolveSibling(out.getFileName() + ".part");
+        try (OutputStream file = Files.newOutputStream(partial);
              OutputStream data = out.toString().endsWith(".gz") ? new FastGzip(file) : file;
              BufferedWriter w = new BufferedWriter(new OutputStreamWriter(data, StandardCharsets.UTF_8), 1 << 20)) {
             w.write(SnapshotFormat.HEADER);
@@ -67,6 +73,7 @@ public final class SnapshotGenerator {
             }
         }
         new SnapshotControl(asOf, customers).write(out);
+        Files.move(partial, out, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
     /** Appends one CSV row, newline included, for customer number {@code index}. */

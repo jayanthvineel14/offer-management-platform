@@ -1,7 +1,9 @@
 package dev.vineel.decisioning.worker;
 
 import dev.vineel.decisioning.json.Json;
+import dev.vineel.decisioning.json.JsonException;
 import dev.vineel.decisioning.json.JsonValue;
+import dev.vineel.decisioning.json.JsonWriter;
 
 import java.io.IOException;
 import java.net.URI;
@@ -12,9 +14,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /** Client for offer-service's internal decision-run API. */
 public final class OfferServiceClient {
+
+    /** Run ids become directory names under the runs directory, so only plain identifiers are accepted. */
+    private static final Pattern RUN_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9-]{0,63}");
 
     private final String baseUrl;
     private final HttpClient http;
@@ -33,7 +39,16 @@ public final class OfferServiceClient {
             return Optional.empty();
         }
         expectOk(response.statusCode(), "claim a run", response.body());
-        return Optional.of(JsonValue.root(Json.parse(response.body())).field("runId").asString());
+        String runId;
+        try {
+            runId = JsonValue.root(Json.parse(response.body())).field("runId").asString();
+        } catch (JsonException e) {
+            throw new IOException("offer-service sent an unreadable claim: " + e.getMessage(), e);
+        }
+        if (!RUN_ID.matcher(runId).matches()) {
+            throw new IOException("offer-service returned a run id that is not a plain identifier: " + runId);
+        }
+        return Optional.of(runId);
     }
 
     /** The manifest exactly as offer-service stored it; its SHA-256 must match the run's. */
@@ -58,7 +73,7 @@ public final class OfferServiceClient {
 
     public void fail(String runId, String reason) throws IOException, InterruptedException {
         StringBuilder body = new StringBuilder("{\"reason\":");
-        dev.vineel.decisioning.json.JsonWriter.quote(body, reason.length() > 1000 ? reason.substring(0, 1000) : reason);
+        JsonWriter.quote(body, reason.length() > 1000 ? reason.substring(0, 1000) : reason);
         body.append('}');
         HttpResponse<String> response = send(post("/internal/decision-runs/" + runId + "/fail", body.toString()),
                 HttpResponse.BodyHandlers.ofString());
