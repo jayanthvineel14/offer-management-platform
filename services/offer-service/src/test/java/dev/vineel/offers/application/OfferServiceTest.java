@@ -89,13 +89,13 @@ class OfferServiceTest {
     @Test
     void createRejectsOverlappingOffersForTheSameProduct() {
         service.create(Fixtures.draft(), MAKER);
-        OfferDraft overlapping = Fixtures.draft("Late April", "CC-CASHBACK", "10",
+        OfferDraft overlapping = Fixtures.draft("Late April", "CC-CASHBACK", "2.99",
                 LocalDate.of(2026, 4, 20), LocalDate.of(2026, 5, 10));
         ValidationException e = assertThrows(ValidationException.class, () -> service.create(overlapping, MAKER));
         assertEquals("startDate", e.violations().get(0).field());
         assertTrue(e.violations().get(0).message().contains("Spring Cashback"));
 
-        OfferDraft otherProduct = Fixtures.draft("Travel April", "CC-TRAVEL", "10",
+        OfferDraft otherProduct = Fixtures.draft("Travel April", "CC-TRAVEL", "2.99",
                 LocalDate.of(2026, 4, 20), LocalDate.of(2026, 5, 10));
         assertNotNull(service.create(otherProduct, MAKER));
     }
@@ -109,7 +109,7 @@ class OfferServiceTest {
     @Test
     void editCreatesANewVersionAndVoidsTheApproval() {
         UUID id = approvedOffer();
-        OfferDraft edited = Fixtures.withDiscount(Fixtures.draft(), "20");
+        OfferDraft edited = Fixtures.withIntroRate(Fixtures.draft(), "4.99");
 
         OfferDetails details = service.update(id, edited, MAKER, "\"1\"");
 
@@ -117,14 +117,14 @@ class OfferServiceTest {
         assertEquals(2, details.offer().currentVersion());
         assertNull(details.approval());
         assertNull(service.get(id).approval());
-        assertEquals(Fixtures.draft().content().discountPercent(),
-                offers.findVersion(id, 1).orElseThrow().draft().content().discountPercent());
+        assertEquals(Fixtures.draft().content().terms(),
+                offers.findVersion(id, 1).orElseThrow().draft().content().terms());
     }
 
     @Test
     void savingIdenticalContentKeepsTheVersionAndApproval() {
         UUID id = approvedOffer();
-        OfferDetails details = service.update(id, Fixtures.withDiscount(Fixtures.draft(), "15.00"), MAKER, null);
+        OfferDetails details = service.update(id, Fixtures.withIntroRate(Fixtures.draft(), "1.990"), MAKER, null);
         assertEquals(OfferStatus.APPROVED, details.offer().status());
         assertEquals(1, details.offer().currentVersion());
         assertNotNull(details.approval());
@@ -133,22 +133,22 @@ class OfferServiceTest {
     @Test
     void editWithAStaleVersionFailsThePrecondition() {
         UUID id = service.create(Fixtures.draft(), MAKER).offer().id();
-        service.update(id, Fixtures.withDiscount(Fixtures.draft(), "20"), MAKER, null);
+        service.update(id, Fixtures.withIntroRate(Fixtures.draft(), "4.99"), MAKER, null);
         assertThrows(PreconditionFailedException.class,
-                () -> service.update(id, Fixtures.withDiscount(Fixtures.draft(), "25"), MAKER, "\"1\""));
+                () -> service.update(id, Fixtures.withIntroRate(Fixtures.draft(), "5.99"), MAKER, "\"1\""));
     }
 
     @Test
     void editIsRefusedWhilePublishing() {
         OutboxEvent event = publishedEvent();
         assertThrows(InvalidTransitionException.class,
-                () -> service.update(event.offerId(), Fixtures.withDiscount(Fixtures.draft(), "20"), MAKER, null));
+                () -> service.update(event.offerId(), Fixtures.withIntroRate(Fixtures.draft(), "4.99"), MAKER, null));
     }
 
     @Test
     void editingDoesNotConflictWithItsOwnDates() {
         UUID id = service.create(Fixtures.draft(), MAKER).offer().id();
-        OfferDetails details = service.update(id, Fixtures.withDiscount(Fixtures.draft(), "12"), MAKER, null);
+        OfferDetails details = service.update(id, Fixtures.withIntroRate(Fixtures.draft(), "0.99"), MAKER, null);
         assertEquals(2, details.offer().currentVersion());
     }
 
@@ -175,7 +175,7 @@ class OfferServiceTest {
     @Test
     void theLastEditorIsTheMaker() {
         UUID id = service.create(Fixtures.draft(), MAKER).offer().id();
-        service.update(id, Fixtures.withDiscount(Fixtures.draft(), "20"), CHECKER, null);
+        service.update(id, Fixtures.withIntroRate(Fixtures.draft(), "4.99"), CHECKER, null);
         service.submit(id, CHECKER);
         assertThrows(MakerCheckerViolationException.class, () -> service.approve(id, CHECKER));
         assertEquals(OfferStatus.APPROVED, service.approve(id, MAKER).offer().status());
@@ -233,7 +233,7 @@ class OfferServiceTest {
     @Test
     void publishAfterAnEditNeedsANewApproval() {
         UUID id = approvedOffer();
-        service.update(id, Fixtures.withDiscount(Fixtures.draft(), "20"), MAKER, null);
+        service.update(id, Fixtures.withIntroRate(Fixtures.draft(), "4.99"), MAKER, null);
         assertThrows(PreconditionFailedException.class, () -> service.publish(id, "\"1\"", MAKER, null));
         ConflictException e = assertThrows(ConflictException.class, () -> service.publish(id, "\"2\"", MAKER, null));
         assertEquals("not_approved", e.code());
@@ -244,8 +244,10 @@ class OfferServiceTest {
         UUID id = approvedOffer();
         OfferVersion stored = offers.findVersion(id, 1).orElseThrow();
         OfferContent c = stored.draft().content();
-        OfferContent tampered = new OfferContent(c.name(), c.productCode(), c.discountPercent().add(BigDecimal.TEN),
-                c.startDate(), c.endDate(), c.budgetCap(), c.eligibility());
+        java.util.Map<String, Object> terms = new java.util.HashMap<>(c.terms());
+        terms.put("introRate", ((BigDecimal) terms.get("introRate")).add(BigDecimal.ONE));
+        OfferContent tampered = new OfferContent(c.name(), c.productCode(), c.startDate(), c.endDate(), c.budgetCap(),
+                terms, c.disclaimer(), c.messages(), c.eligibility());
         offers.versions.put(id + ":1", new OfferVersion(id, 1, new OfferDraft(tampered, stored.draft().audience()),
                 stored.contentHash(), stored.editedBy(), stored.createdAt()));
 
@@ -347,7 +349,7 @@ class OfferServiceTest {
     void pendingEventsAreOldestFirstAndLimited() {
         UUID first = approvedOffer();
         service.publish(first, "\"1\"", MAKER, null);
-        UUID second = service.create(Fixtures.draft("Travel", "CC-TRAVEL", "20", Fixtures.APRIL_1, Fixtures.APRIL_30), MAKER)
+        UUID second = service.create(Fixtures.draft("Travel", "CC-TRAVEL", "4.99", Fixtures.APRIL_1, Fixtures.APRIL_30), MAKER)
                 .offer().id();
         service.submit(second, MAKER);
         service.approve(second, CHECKER);
@@ -363,7 +365,7 @@ class OfferServiceTest {
     void editingALiveOfferStartsANewReviewCycle() {
         OutboxEvent event = publishedEvent();
         service.acknowledge(event.eventId());
-        OfferDetails edited = service.update(event.offerId(), Fixtures.withDiscount(Fixtures.draft(), "18"), MAKER, "\"1\"");
+        OfferDetails edited = service.update(event.offerId(), Fixtures.withIntroRate(Fixtures.draft(), "2.99"), MAKER, "\"1\"");
         assertEquals(OfferStatus.DRAFT, edited.offer().status());
         assertEquals(2, edited.offer().currentVersion());
         assertEquals(Integer.valueOf(1), edited.offer().liveVersion());

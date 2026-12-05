@@ -119,7 +119,7 @@ class OfferPublishFlowTest {
     @Test
     void anEditCreatesANewVersionAndVoidsTheApproval() throws Exception {
         String id = api.approvedOffer();
-        String edited = OfferApi.offerJson("Spring Cashback", "CC-CASHBACK", "20", "2026-04-01", "2026-04-30");
+        String edited = OfferApi.offerJson("Spring Cashback", "CC-CASHBACK", "4.99", "2026-04-01", "2026-04-30");
 
         api.update(id, OfferApi.MAKER, "\"1\"", edited)
                 .andExpect(status().isOk())
@@ -197,7 +197,7 @@ class OfferPublishFlowTest {
         String id = api.approvedOffer();
         api.publish(id, OfferApi.MAKER, "\"1\"").andExpect(status().isAccepted());
 
-        String edited = OfferApi.offerJson("Spring Cashback", "CC-CASHBACK", "20", "2026-04-01", "2026-04-30");
+        String edited = OfferApi.offerJson("Spring Cashback", "CC-CASHBACK", "4.99", "2026-04-01", "2026-04-30");
         api.update(id, OfferApi.MAKER, null, edited)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("invalid_transition"));

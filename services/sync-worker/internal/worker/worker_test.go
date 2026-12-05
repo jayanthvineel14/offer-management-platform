@@ -142,9 +142,11 @@ func newHarness(t *testing.T, events ...outbox.Event) *harness {
 
 func publishedEvent(id string, attempts int) outbox.Event {
 	payload := `{"offerId":"offer-` + id + `","version":2,"contentHash":"abc123","publishedAt":"2026-03-01T10:00:00Z",
-		"offer":{"name":"Spring cashback","productCode":"CC-CASHBACK","discountPercent":15.5,"startDate":"2026-04-01",
-		"endDate":"2026-04-30","budgetCap":250000,"eligibility":[{"type":"MIN_AGE","values":["18"]}]},
-		"audience":{"segmentCode":"MASS_RETAIL","channels":["EMAIL","SMS"],"controlGroupPercent":10}}`
+		"offer":{"name":"Spring cashback","productCode":"CC-CASHBACK","startDate":"2026-04-01","endDate":"2026-04-30",
+		"budgetCap":250000,"terms":{"creditLimitMax":15000,"introRate":1.99},"disclaimer":"Standard APR applies after 6 months.",
+		"messages":{"SMS":{"body":"Reply STOP to opt out.","subject":null}},"eligibility":[{"type":"MIN_AGE","values":["18"]}]},
+		"audience":{"segmentCode":"MASS_RETAIL","channels":["EMAIL","SMS"],"controlGroupPercent":10,"priority":50,
+		"valueScore":120.5,"audienceCap":250000}}`
 	return outbox.Event{
 		EventID:        "evt-" + id,
 		EventType:      EventTypeOfferPublished,
@@ -174,7 +176,8 @@ func TestDeliversEventAndAcknowledges(t *testing.T) {
 	if row.DataExtension != "OFFERS" || row.Keys["OfferId"] != "offer-1" || row.Keys["Version"] != "2" {
 		t.Errorf("unexpected row keys %+v", row)
 	}
-	if row.Values["DiscountPercent"] != "15.5" || row.Values["Channels"] != "EMAIL,SMS" {
+	if row.Values["Terms"] != `{"creditLimitMax":15000,"introRate":1.99}` || row.Values["Channels"] != "EMAIL,SMS" ||
+		row.Values["ValueScore"] != "120.5" || row.Values["Disclaimer"] != "Standard APR applies after 6 months." {
 		t.Errorf("unexpected row values %+v", row.Values)
 	}
 	if entry := st.JourneyEntries[0]; entry.ContactKey != "MASS_RETAIL" || entry.EventDefinitionKey != "APIEvent-offer-published" {

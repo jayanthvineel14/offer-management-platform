@@ -4,39 +4,9 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 
-import { Offer } from '../../core/models';
+import { PRODUCTS, offer } from '../../testing/fixtures';
 import { UserContext } from '../../core/user-context';
 import { OfferDetail, SYNC_POLL_MS } from './offer-detail';
-
-function offer(overrides: Partial<Offer>): Offer {
-  return {
-    id: 'offer-1',
-    status: 'APPROVED',
-    version: 2,
-    liveVersion: null,
-    name: 'Spring Cashback',
-    productCode: 'CC-CASHBACK',
-    discountPercent: 15,
-    startDate: '2026-04-01',
-    endDate: '2026-04-30',
-    budgetCap: 250000,
-    eligibility: [],
-    audience: { segmentCode: 'MASS_RETAIL', channels: ['EMAIL'], controlGroupPercent: 10 },
-    contentHash: 'abc',
-    lastEditedBy: 'alice.analyst',
-    createdBy: 'alice.analyst',
-    approval: {
-      version: 2,
-      contentHash: 'abc',
-      approvedBy: 'bob.approver',
-      approvedAt: '2026-03-02T10:00:00Z',
-    },
-    allowedActions: ['EDIT', 'PUBLISH'],
-    createdAt: '2026-03-01T10:00:00Z',
-    updatedAt: '2026-03-02T10:00:00Z',
-    ...overrides,
-  };
-}
 
 describe('OfferDetail', () => {
   let http: HttpTestingController;
@@ -59,6 +29,11 @@ describe('OfferDetail', () => {
     http.verify();
   });
 
+  function load(o = offer({})): void {
+    http.expectOne('/api/v1/offers/offer-1').flush(o);
+    http.expectOne('/api/v1/products').flush(PRODUCTS);
+  }
+
   function button(label: string): HTMLButtonElement | undefined {
     const buttons = Array.from(
       harness.routeNativeElement!.querySelectorAll('button'),
@@ -68,7 +43,7 @@ describe('OfferDetail', () => {
 
   it('publishes the shown version and polls until the offer is live', async () => {
     const detail = await harness.navigateByUrl('/offers/offer-1', OfferDetail);
-    http.expectOne('/api/v1/offers/offer-1').flush(offer({}));
+    load();
     harness.detectChanges();
 
     vi.useFakeTimers();
@@ -108,11 +83,9 @@ describe('OfferDetail', () => {
 
   it('keeps the approve button disabled for the person who made the version', async () => {
     const detail = await harness.navigateByUrl('/offers/offer-1', OfferDetail);
-    http
-      .expectOne('/api/v1/offers/offer-1')
-      .flush(
-        offer({ status: 'PENDING_APPROVAL', approval: null, allowedActions: ['EDIT', 'APPROVE'] }),
-      );
+    load(
+      offer({ status: 'PENDING_APPROVAL', approval: null, allowedActions: ['EDIT', 'APPROVE'] }),
+    );
     harness.detectChanges();
     expect(detail.ownChange()).toBe(true);
     expect(button('Approve')!.disabled).toBe(true);
@@ -124,7 +97,7 @@ describe('OfferDetail', () => {
 
   it('shows the problem detail when an action is refused', async () => {
     const detail = await harness.navigateByUrl('/offers/offer-1', OfferDetail);
-    http.expectOne('/api/v1/offers/offer-1').flush(offer({}));
+    load();
 
     detail.publish();
     http
@@ -137,5 +110,18 @@ describe('OfferDetail', () => {
       'If-Match names version 2 but the offer is at version 3 (request r-9)',
     );
     expect(detail.busy()).toBe(false);
+  });
+
+  it('shows terms with their schema labels, messages and the disclaimer', async () => {
+    await harness.navigateByUrl('/offers/offer-1', OfferDetail);
+    load();
+    harness.detectChanges();
+    const text = harness.routeNativeElement!.textContent ?? '';
+    expect(text).toContain('Cashback Mastercard');
+    expect(text).toContain('Introductory purchase rate: 1.99%');
+    expect(text).toContain('Maximum credit limit: 15000 $');
+    expect(text).toContain('Spring offer:');
+    expect(text).toContain('standard purchase APR applies');
+    expect(text).toContain('Priority 50, value score 120');
   });
 });

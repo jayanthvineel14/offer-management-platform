@@ -12,8 +12,9 @@ import java.util.Map;
 
 /**
  * Computes the SHA-256 fingerprint an approval is bound to. The hash covers
- * the content and the audience, so changing who receives an offer requires a
- * new approval just like changing its terms.
+ * the terms, the disclaimer, every channel's message and the audience, so
+ * changing a subject line or who receives an offer requires a new approval
+ * just like changing a rate.
  */
 public final class ContentHasher {
 
@@ -52,13 +53,22 @@ public final class ContentHasher {
             m.put("values", rule.values());
             ruleMaps.add(m);
         }
+        Map<String, Object> messages = new LinkedHashMap<>();
+        c.messages().forEach((channel, message) -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("subject", message.subject());
+            m.put("body", message.body());
+            messages.put(channel, m);
+        });
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("name", c.name());
         m.put("productCode", c.productCode());
-        m.put("discountPercent", c.discountPercent());
         m.put("startDate", c.startDate());
         m.put("endDate", c.endDate());
         m.put("budgetCap", c.budgetCap());
+        m.put("terms", c.terms());
+        m.put("disclaimer", c.disclaimer());
+        m.put("messages", messages);
         m.put("eligibility", ruleMaps);
         return m;
     }
@@ -71,6 +81,9 @@ public final class ContentHasher {
         m.put("segmentCode", a.segmentCode());
         m.put("channels", a.channels());
         m.put("controlGroupPercent", a.controlGroupPercent());
+        m.put("priority", a.priority());
+        m.put("valueScore", a.valueScore());
+        m.put("audienceCap", a.audienceCap());
         return m;
     }
 }

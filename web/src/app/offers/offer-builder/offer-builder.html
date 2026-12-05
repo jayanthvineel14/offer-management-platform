@@ -14,7 +14,7 @@
 
   <form [formGroup]="form" (ngSubmit)="save()" novalidate>
     <fieldset>
-      <legend>Terms</legend>
+      <legend>Offer</legend>
 
       <label class="field">
         <span>Name</span>
@@ -30,9 +30,7 @@
           <select formControlName="productCode">
             <option value="" disabled>Choose a product</option>
             @for (product of products(); track product.code) {
-              <option [value]="product.code">
-                {{ product.name }} (max {{ product.maxDiscountPercent }}%)
-              </option>
+              <option [value]="product.code">{{ product.typeLabel }}: {{ product.name }}</option>
             }
           </select>
           @if (errorFor('productCode'); as e) {
@@ -41,18 +39,7 @@
         </label>
 
         <label class="field">
-          <span>Discount %</span>
-          <input type="number" step="0.01" formControlName="discountPercent" />
-          @if (errorFor('discountPercent'); as e) {
-            <small class="error">{{ e }}</small>
-          }
-          @if (form.errors?.['discountOverCap']; as cap) {
-            <small class="error">This product allows at most {{ cap.cap }}%</small>
-          }
-        </label>
-
-        <label class="field">
-          <span>Budget cap</span>
+          <span>Budget cap ($)</span>
           <input type="number" step="1" formControlName="budgetCap" />
           @if (errorFor('budgetCap'); as e) {
             <small class="error">{{ e }}</small>
@@ -99,6 +86,68 @@
       }
     </fieldset>
 
+    @if (product(); as p) {
+      <fieldset formGroupName="terms" data-testid="terms">
+        <legend>{{ p.name }} terms</legend>
+        <p class="muted">
+          Minimum age {{ p.minimumAge
+          }}{{ p.ageOfMajority ? ' and the age of majority in the province' : '' }}.
+          @if (p.requiresAnyOf.length > 0) {
+            Only for holders of {{ p.requiresAnyOf.join(', ') }}.
+          }
+          @if (p.excludeIfHolds.length > 0) {
+            Not for holders of {{ p.excludeIfHolds.join(', ') }}.
+          }
+        </p>
+        <div class="row">
+          @for (field of p.terms; track field.name) {
+            @if (field.type === 'BOOLEAN') {
+              <label class="check term">
+                <input type="checkbox" [formControlName]="field.name" />
+                {{ field.label }}
+              </label>
+            } @else {
+              <label class="field">
+                <span>
+                  {{ field.label }}{{ field.unit ? ' (' + field.unit + ')' : '' }}
+                  @if (!field.required) {
+                    <em class="muted">optional</em>
+                  }
+                </span>
+                @if (field.type === 'CHOICE') {
+                  <select [formControlName]="field.name">
+                    <option [ngValue]="null">Choose</option>
+                    @for (option of field.options; track option) {
+                      <option [ngValue]="option">{{ option }}</option>
+                    }
+                  </select>
+                } @else if (field.options.length > 0) {
+                  <select [formControlName]="field.name">
+                    <option [ngValue]="null">Choose</option>
+                    @for (option of field.options; track option) {
+                      <option [ngValue]="+option">{{ option }}</option>
+                    }
+                  </select>
+                } @else {
+                  <input
+                    type="number"
+                    [step]="stepFor(field)"
+                    [attr.min]="field.min"
+                    [attr.max]="field.max"
+                    [formControlName]="field.name"
+                  />
+                  <small class="muted">{{ field.min }} to {{ field.max }}</small>
+                }
+                @if (termError(field.name); as e) {
+                  <small class="error">{{ e }}</small>
+                }
+              </label>
+            }
+          }
+        </div>
+      </fieldset>
+    }
+
     <fieldset formArrayName="eligibility">
       <legend>Eligibility rules</legend>
       @for (rule of rules.controls; track trackRule($index, rule); let i = $index) {
@@ -122,16 +171,16 @@
           }
         </div>
       } @empty {
-        <p class="muted">No rules: every customer in the audience is eligible.</p>
+        <p class="muted">No rules: every customer in the segment is eligible.</p>
       }
       <button type="button" class="button" (click)="addRule()">Add rule</button>
     </fieldset>
 
     <fieldset formGroupName="audience">
-      <legend>Audience</legend>
+      <legend>Audience and arbitration</legend>
       <div class="row">
         <label class="field">
-          <span>Segment code</span>
+          <span>Segment code (ALL for every segment)</span>
           <input formControlName="segmentCode" placeholder="MASS_RETAIL" autocomplete="off" />
           @if (errorFor('audience.segmentCode'); as e) {
             <small class="error">{{ e }}</small>
@@ -141,6 +190,29 @@
           <span>Control group %</span>
           <input type="number" formControlName="controlGroupPercent" />
           @if (errorFor('audience.controlGroupPercent'); as e) {
+            <small class="error">{{ e }}</small>
+          }
+        </label>
+      </div>
+      <div class="row">
+        <label class="field">
+          <span>Priority (0 to 100, higher wins)</span>
+          <input type="number" formControlName="priority" />
+          @if (errorFor('audience.priority'); as e) {
+            <small class="error">{{ e }}</small>
+          }
+        </label>
+        <label class="field">
+          <span>Value score (breaks ties)</span>
+          <input type="number" step="0.01" formControlName="valueScore" />
+          @if (errorFor('audience.valueScore'); as e) {
+            <small class="error">{{ e }}</small>
+          }
+        </label>
+        <label class="field">
+          <span>Audience cap per run</span>
+          <input type="number" step="1" formControlName="audienceCap" />
+          @if (errorFor('audience.audienceCap'); as e) {
             <small class="error">{{ e }}</small>
           }
         </label>
@@ -160,6 +232,73 @@
       @if (errorFor('audience.channels')) {
         <small class="error">Choose at least one channel</small>
       }
+    </fieldset>
+
+    <fieldset formGroupName="messages">
+      <legend>Messages</legend>
+      @for (channel of selectedChannels(); track channel) {
+        @if (messages.controls[channel]) {
+          <div class="message" [formGroupName]="channel" [attr.data-channel]="channel">
+            <h3>{{ channel }}</h3>
+            @if (limitFor(channel); as limit) {
+              @if (limit.subjectMax > 0) {
+                <label class="field">
+                  <span
+                    >{{ limit.subjectLabel }}
+                    <small class="muted"
+                      >{{ lengthOf(channel, 'subject') }}/{{ limit.subjectMax }}</small
+                    ></span
+                  >
+                  <input formControlName="subject" autocomplete="off" />
+                  @if (errorFor('messages.' + channel + '.subject'); as e) {
+                    <small class="error">{{ e }}</small>
+                  }
+                </label>
+              }
+              <label class="field">
+                <span
+                  >Body
+                  <small class="muted">{{ lengthOf(channel, 'body') }}/{{ limit.bodyMax }}</small>
+                  @if (limit.requiredText) {
+                    <small class="muted"
+                      >must include {{ limit.requiredText }} ({{
+                        limit.requiredTextPurpose
+                      }})</small
+                    >
+                  }
+                </span>
+                <textarea formControlName="body" rows="3"></textarea>
+                @if (errorFor('messages.' + channel + '.body'); as e) {
+                  <small class="error">{{ e }}</small>
+                }
+              </label>
+            } @else {
+              <p class="muted">Loading channel limits...</p>
+            }
+            @if (errorFor('messages.' + channel); as e) {
+              <small class="error">{{ e }}</small>
+            }
+          </div>
+        }
+      }
+    </fieldset>
+
+    <fieldset>
+      <legend>Legal disclaimer</legend>
+      <label class="field">
+        <span>
+          Disclaimer
+          @if (product(); as p) {
+            @if (p.disclaimerPhrases.length > 0) {
+              <small class="muted">must mention {{ p.disclaimerPhrases.join(', ') }}</small>
+            }
+          }
+        </span>
+        <textarea formControlName="disclaimer" rows="3"></textarea>
+        @if (errorFor('disclaimer'); as e) {
+          <small class="error">{{ e }}</small>
+        }
+      </label>
     </fieldset>
 
     <div class="actions">

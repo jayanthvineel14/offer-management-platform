@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import {
+  ChannelLimit,
   Offer,
   OfferRequest,
   OfferSummary,
@@ -20,6 +21,10 @@ export class OfferApi {
 
   products(): Observable<Product[]> {
     return this.http.get<Product[]>(`${this.base}/products`);
+  }
+
+  channels(): Observable<ChannelLimit[]> {
+    return this.http.get<ChannelLimit[]>(`${this.base}/channels`);
   }
 
   list(): Observable<OfferSummary[]> {

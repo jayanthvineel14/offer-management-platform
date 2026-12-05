@@ -1,11 +1,16 @@
 import { FormControl, FormGroup } from '@angular/forms';
 import { Observable, Subject, VirtualTimeScheduler, of, throwError } from 'rxjs';
 
-import { OfferSummary, OverlapQuery, OverlapResult } from '../core/models';
+import { OfferSummary, OverlapQuery, OverlapResult, TermField } from '../core/models';
 import {
+  containsText,
   dateRangeValidator,
-  discountWithinCapValidator,
+  maxDecimals,
+  mentionsAll,
+  oneOf,
   overlapValidator,
+  termConstraintsValidator,
+  termValidators,
 } from './offer-validators';
 
 const conflict: OfferSummary = {
@@ -45,30 +50,90 @@ describe('dateRangeValidator', () => {
   });
 });
 
-describe('discountWithinCapValidator', () => {
-  const caps: Record<string, number> = { 'CC-CASHBACK': 50 };
-  const make = (productCode: string, discount: number | null) =>
-    new FormGroup(
+describe('term validators', () => {
+  const rate: TermField = {
+    name: 'introRate',
+    label: 'Introductory rate',
+    type: 'DECIMAL',
+    required: true,
+    min: 0,
+    max: 19.99,
+    scale: 2,
+    unit: '%',
+    options: [],
+  };
+  const term: TermField = {
+    name: 'termMonths',
+    label: 'Term',
+    type: 'INTEGER',
+    required: false,
+    min: null,
+    max: null,
+    scale: 0,
+    unit: 'months',
+    options: ['6', '12'],
+  };
+  const control = (field: TermField, value: unknown) =>
+    new FormControl(value, termValidators(field));
+
+  it('checks bounds, decimals and required values from the schema', () => {
+    expect(control(rate, 19.99).errors).toBeNull();
+    expect(control(rate, 20).hasError('max')).toBe(true);
+    expect(control(rate, -1).hasError('min')).toBe(true);
+    expect(control(rate, 1.999).errors).toEqual({ scale: { max: 2, actual: 3 } });
+    expect(control(rate, null).hasError('required')).toBe(true);
+  });
+
+  it('limits a field to its allowed values', () => {
+    expect(control(term, 12).errors).toBeNull();
+    expect(control(term, 13).errors).toEqual({ oneOf: { options: ['6', '12'] } });
+    expect(control(term, null).errors).toBeNull();
+  });
+
+  it('counts decimals without trailing zeros and treats empty as unset', () => {
+    expect(new FormControl('1.50', maxDecimals(1)).errors).toBeNull();
+    expect(new FormControl('', maxDecimals(0)).errors).toBeNull();
+    expect(new FormControl('a', oneOf(['b'])).hasError('oneOf')).toBe(true);
+  });
+
+  it('reports rules between terms on the field they belong to', () => {
+    const group = new FormGroup(
       {
-        productCode: new FormControl(productCode),
-        discountPercent: new FormControl<number | null>(discount),
+        creditLimitMin: new FormControl<number | null>(9000),
+        creditLimitMax: new FormControl<number | null>(5000),
+        introRate: new FormControl<number | null>(0),
+        introRateMonths: new FormControl<number | null>(null),
       },
-      discountWithinCapValidator((code) => caps[code]),
+      termConstraintsValidator([
+        { kind: 'AT_MOST', field: 'creditLimitMin', other: 'creditLimitMax' },
+        { kind: 'REQUIRES', field: 'introRate', other: 'introRateMonths' },
+      ]),
     );
-
-  it('allows discounts up to the cap', () => {
-    expect(make('CC-CASHBACK', 50).errors).toBeNull();
-  });
-
-  it('flags discounts above the cap', () => {
-    expect(make('CC-CASHBACK', 50.5).errors).toEqual({
-      discountOverCap: { cap: 50, actual: 50.5 },
+    expect(group.errors).toEqual({
+      terms: [
+        { field: 'creditLimitMax', kind: 'atLeast', other: 'creditLimitMin' },
+        { field: 'introRateMonths', kind: 'requiredWith', other: 'introRate' },
+      ],
     });
+    group.patchValue({ creditLimitMax: 9000, introRateMonths: 6 });
+    expect(group.errors).toBeNull();
+  });
+});
+
+describe('content validators', () => {
+  it('requires every disclaimer phrase, ignoring case', () => {
+    expect(new FormControl('Standard apr applies', mentionsAll(['APR'])).errors).toBeNull();
+    expect(new FormControl('No rate here', mentionsAll(['APR', 'CDIC'])).errors).toEqual({
+      missingPhrases: ['APR', 'CDIC'],
+    });
+    expect(new FormControl('', mentionsAll(['APR'])).errors).toBeNull();
   });
 
-  it('ignores unknown products and empty discounts', () => {
-    expect(make('CC-UNKNOWN', 99).errors).toBeNull();
-    expect(make('CC-CASHBACK', null).errors).toBeNull();
+  it('requires opt-out text exactly as written', () => {
+    expect(new FormControl('Reply STOP to opt out', containsText('STOP')).errors).toBeNull();
+    expect(new FormControl('Reply stop to opt out', containsText('STOP')).errors).toEqual({
+      missingText: 'STOP',
+    });
   });
 });
 

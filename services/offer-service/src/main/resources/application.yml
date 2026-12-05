@@ -10,6 +10,10 @@ spring:
       mode: always
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  jackson:
+    deserialization:
+      # Offer terms arrive as free-form JSON numbers; keep them exact (4.99 stays 4.99, not a double).
+      use-big-decimal-for-floats: true
 
 server:
   port: ${PORT:8080}

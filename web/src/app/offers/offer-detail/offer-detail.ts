@@ -11,7 +11,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Observable, Subscription, finalize, switchMap } from 'rxjs';
 
-import { Offer, OfferAction } from '../../core/models';
+import { Offer, OfferAction, Product } from '../../core/models';
 import { OfferApi } from '../../core/offer-api';
 import { problemMessage } from '../../core/problem-details';
 import { UserContext } from '../../core/user-context';
@@ -38,6 +38,33 @@ export class OfferDetail implements OnInit {
   readonly error = signal<string | null>(null);
   readonly busy = signal(false);
   readonly watching = signal(false);
+  readonly products = signal<Product[]>([]);
+
+  readonly productName = computed(() => {
+    const code = this.offer()?.productCode;
+    return this.products().find((p) => p.code === code)?.name ?? null;
+  });
+
+  /** Terms with the labels and units of the product's schema, in schema order. */
+  readonly termRows = computed(() => {
+    const offer = this.offer();
+    if (!offer) {
+      return [];
+    }
+    const schema = this.products().find((p) => p.code === offer.productCode)?.terms ?? [];
+    const known = schema
+      .filter((field) => offer.terms[field.name] !== undefined)
+      .map((field) => ({
+        name: field.name,
+        label: field.label,
+        value: String(offer.terms[field.name]),
+        unit: field.unit === '%' ? '%' : field.unit ? ` ${field.unit}` : '',
+      }));
+    const unknown = Object.keys(offer.terms)
+      .filter((name) => !schema.some((field) => field.name === name))
+      .map((name) => ({ name, label: name, value: String(offer.terms[name]), unit: '' }));
+    return [...known, ...unknown];
+  });
 
   /** The maker-checker rule, mirrored from the server so the button explains itself. */
   readonly ownChange = computed(() => {
@@ -54,6 +81,11 @@ export class OfferDetail implements OnInit {
       return;
     }
     this.run(this.api.get(id));
+    this.api
+      .products()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      // Labels are a convenience: without them the page shows raw term names.
+      .subscribe({ next: (products) => this.products.set(products), error: () => undefined });
   }
 
   can(action: OfferAction): boolean {

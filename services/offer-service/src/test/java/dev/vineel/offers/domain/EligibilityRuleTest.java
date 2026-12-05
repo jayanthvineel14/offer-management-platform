@@ -22,7 +22,7 @@ class EligibilityRuleTest {
 
     @Test
     void normalizesAudienceChannels() {
-        Audience audience = new Audience(" MASS_RETAIL ", List.of("sms", "EMAIL", "SMS"), 5);
+        Audience audience = new Audience(" MASS_RETAIL ", List.of("sms", "EMAIL", "SMS"), 5, 50, java.math.BigDecimal.ONE, 10);
         assertEquals("MASS_RETAIL", audience.segmentCode());
         assertEquals(List.of("EMAIL", "SMS"), audience.channels());
     }

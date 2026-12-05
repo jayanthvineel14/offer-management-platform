@@ -45,3 +45,33 @@ legend {
   display: flex;
   justify-content: flex-end;
 }
+
+.term {
+  align-self: end;
+  margin-bottom: 0.75rem;
+}
+
+.message {
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+}
+
+.message h3 {
+  font-size: 0.9rem;
+  margin: 0 0 0.5rem;
+}
+
+.field small.muted,
+.field em {
+  font-size: 0.75rem;
+  font-weight: 400;
+  margin-left: 0.35rem;
+}
+
+textarea {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  padding: 0.4rem 0.5rem;
+  resize: vertical;
+}

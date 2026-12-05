@@ -32,9 +32,15 @@
 
     <dl class="details">
       <dt>Product</dt>
-      <dd>{{ o.productCode }}</dd>
-      <dt>Discount</dt>
-      <dd>{{ o.discountPercent }}%</dd>
+      <dd>{{ productName() ?? o.productCode }}</dd>
+      <dt>Terms</dt>
+      <dd>
+        @for (term of termRows(); track term.name) {
+          <div>{{ term.label }}: {{ term.value }}{{ term.unit }}</div>
+        } @empty {
+          <span>None</span>
+        }
+      </dd>
       <dt>Dates</dt>
       <dd>{{ o.startDate }} to {{ o.endDate }}</dd>
       <dt>Budget cap</dt>
@@ -52,6 +58,27 @@
         {{ o.audience.segmentCode }} via {{ o.audience.channels.join(', ') }},
         {{ o.audience.controlGroupPercent }}% control group
       </dd>
+      <dt>Arbitration</dt>
+      <dd>
+        Priority {{ o.audience.priority }}, value score {{ o.audience.valueScore }}, at most
+        {{ o.audience.audienceCap }} customers per run
+      </dd>
+      <dt>Messages</dt>
+      <dd>
+        @for (channel of o.audience.channels; track channel) {
+          @if (o.messages[channel]; as message) {
+            <div class="message">
+              <strong>{{ channel }}</strong>
+              @if (message.subject) {
+                <span>{{ message.subject }}:</span>
+              }
+              {{ message.body }}
+            </div>
+          }
+        }
+      </dd>
+      <dt>Disclaimer</dt>
+      <dd>{{ o.disclaimer }}</dd>
       <dt>Content hash</dt>
       <dd>
         <code>{{ o.contentHash }}</code>

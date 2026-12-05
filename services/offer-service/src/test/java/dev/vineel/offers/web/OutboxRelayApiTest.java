@@ -49,7 +49,7 @@ class OutboxRelayApiTest {
     void pendingEventsComeOldestFirstAndRespectTheLimit() throws Exception {
         String first = api.publishedEventId(OfferApi.springCashback());
         String second = api.publishedEventId(
-                OfferApi.offerJson("Travel Spring", "CC-TRAVEL", "30", "2026-04-01", "2026-04-30"));
+                OfferApi.offerJson("Travel Spring", "CC-TRAVEL", "9.99", "2026-04-01", "2026-04-30"));
 
         api.pending(10)
                 .andExpect(jsonPath("$.length()").value(2))

@@ -34,17 +34,23 @@ final class OfferApi {
         jdbc.sql("DELETE FROM offers").update();
     }
 
-    static String offerJson(String name, String productCode, String discount, String start, String end) {
+    /** A credit card offer whose terms are valid for every card in the default catalog. */
+    static String offerJson(String name, String productCode, String introRate, String start, String end) {
         return """
-                {"name": "%s", "productCode": "%s", "discountPercent": %s,
-                 "startDate": "%s", "endDate": "%s", "budgetCap": 250000,
+                {"name": "%s", "productCode": "%s", "startDate": "%s", "endDate": "%s", "budgetCap": 250000,
+                 "terms": {"introRate": %s, "introRateMonths": 6, "creditLimitMin": 5000, "creditLimitMax": 15000},
+                 "disclaimer": "The introductory rate applies to purchases for 6 months, then the standard purchase APR applies.",
+                 "messages": {
+                   "EMAIL": {"subject": "Spring card offer", "body": "Apply today. Unsubscribe: %%%%unsub_center_url%%%%"},
+                   "SMS": {"body": "Spring card offer. Reply STOP to opt out."}},
                  "eligibility": [{"type": "MIN_AGE", "values": ["18"]}, {"type": "PROVINCE", "values": ["ON", "QC"]}],
-                 "audience": {"segmentCode": "MASS_RETAIL", "channels": ["EMAIL", "SMS"], "controlGroupPercent": 10}}
-                """.formatted(name, productCode, discount, start, end);
+                 "audience": {"segmentCode": "MASS_RETAIL", "channels": ["EMAIL", "SMS"], "controlGroupPercent": 10,
+                              "priority": 50, "valueScore": 120, "audienceCap": 250000}}
+                """.formatted(name, productCode, start, end, introRate);
     }
 
     static String springCashback() {
-        return offerJson("Spring Cashback", "CC-CASHBACK", "15", "2026-04-01", "2026-04-30");
+        return offerJson("Spring Cashback", "CC-CASHBACK", "1.99", "2026-04-01", "2026-04-30");
     }
 
     ResultActions create(String user, String body) throws Exception {

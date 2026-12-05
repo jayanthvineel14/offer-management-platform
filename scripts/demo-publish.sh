@@ -48,17 +48,24 @@ expect_status() {
 }
 
 offer_json=$(jq -n --arg start "$start_date" --arg end "$end_date" '{
-  name: "Demo Cashback \($start)",
-  productCode: "CC-CASHBACK",
-  discountPercent: 15,
+  name: "Demo Travel Card \($start)",
+  productCode: "CC-TRAVEL",
   startDate: $start,
   endDate: $end,
   budgetCap: 250000,
+  terms: {annualFeeWaiverMonths: 12, welcomeBonusPoints: 40000, creditLimitMin: 5000, creditLimitMax: 25000},
+  disclaimer: "First-year annual fee waived on new accounts. The standard purchase APR applies. Conditions apply.",
+  messages: {
+    EMAIL: {subject: "Your first year with no annual fee", body: "Earn 40,000 welcome points. Unsubscribe: %%unsub_center_url%%"},
+    SMS: {body: "Travel card: first year free and 40,000 points. Reply STOP to opt out."}
+  },
   eligibility: [
     {type: "MIN_AGE", values: ["18"]},
-    {type: "PROVINCE", values: ["ON", "QC"]}
+    {type: "PROVINCE", values: ["ON", "QC"]},
+    {type: "CREDIT_SCORE_BAND", values: ["GOOD", "VERY_GOOD", "EXCELLENT"]}
   ],
-  audience: {segmentCode: "MASS_RETAIL", channels: ["EMAIL", "SMS"], controlGroupPercent: 10}
+  audience: {segmentCode: "ALL", channels: ["EMAIL", "SMS"], controlGroupPercent: 5,
+             priority: 80, valueScore: 145, audienceCap: 100000}
 }')
 
 echo "1. $MAKER creates a draft ($start_date to $end_date)"

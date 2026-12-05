@@ -4,7 +4,9 @@ import dev.vineel.offers.application.ETags;
 import dev.vineel.offers.application.OfferDetails;
 import dev.vineel.offers.application.OfferService;
 import dev.vineel.offers.application.PublishResult;
+import dev.vineel.offers.domain.ChannelRule;
 import dev.vineel.offers.domain.ProductCatalog;
+import dev.vineel.offers.web.dto.ChannelResponse;
 import dev.vineel.offers.web.dto.OfferRequest;
 import dev.vineel.offers.web.dto.OfferResponse;
 import dev.vineel.offers.web.dto.OfferSummaryResponse;
@@ -57,6 +59,12 @@ public class OfferController {
     @GetMapping("/products")
     public List<ProductResponse> products() {
         return catalog.all().stream().map(ProductResponse::from).toList();
+    }
+
+    /** Content limits per channel, for character counters in the message editor. */
+    @GetMapping("/channels")
+    public List<ChannelResponse> channels() {
+        return ChannelRule.all().stream().map(ChannelResponse::from).toList();
     }
 
     @GetMapping("/offers")

@@ -39,18 +39,23 @@ type offerPayload struct {
 	ContentHash string `json:"contentHash"`
 	PublishedAt string `json:"publishedAt"`
 	Offer       struct {
-		Name            string          `json:"name"`
-		ProductCode     string          `json:"productCode"`
-		DiscountPercent json.Number     `json:"discountPercent"`
-		StartDate       string          `json:"startDate"`
-		EndDate         string          `json:"endDate"`
-		BudgetCap       json.Number     `json:"budgetCap"`
-		Eligibility     json.RawMessage `json:"eligibility"`
+		Name        string          `json:"name"`
+		ProductCode string          `json:"productCode"`
+		StartDate   string          `json:"startDate"`
+		EndDate     string          `json:"endDate"`
+		BudgetCap   json.Number     `json:"budgetCap"`
+		Terms       json.RawMessage `json:"terms"`
+		Disclaimer  string          `json:"disclaimer"`
+		Messages    json.RawMessage `json:"messages"`
+		Eligibility json.RawMessage `json:"eligibility"`
 	} `json:"offer"`
 	Audience struct {
-		SegmentCode         string   `json:"segmentCode"`
-		Channels            []string `json:"channels"`
-		ControlGroupPercent int      `json:"controlGroupPercent"`
+		SegmentCode         string      `json:"segmentCode"`
+		Channels            []string    `json:"channels"`
+		ControlGroupPercent int         `json:"controlGroupPercent"`
+		Priority            int         `json:"priority"`
+		ValueScore          json.Number `json:"valueScore"`
+		AudienceCap         int64       `json:"audienceCap"`
 	} `json:"audience"`
 }
 
@@ -68,7 +73,9 @@ func (p *MarketingCloudPublisher) Publish(ctx context.Context, ev outbox.Event) 
 		Values: map[string]any{
 			"Name":                payload.Offer.Name,
 			"ProductCode":         payload.Offer.ProductCode,
-			"DiscountPercent":     payload.Offer.DiscountPercent.String(),
+			"Terms":               string(payload.Offer.Terms),
+			"Disclaimer":          payload.Offer.Disclaimer,
+			"Messages":            string(payload.Offer.Messages),
 			"StartDate":           payload.Offer.StartDate,
 			"EndDate":             payload.Offer.EndDate,
 			"BudgetCap":           payload.Offer.BudgetCap.String(),
@@ -76,6 +83,9 @@ func (p *MarketingCloudPublisher) Publish(ctx context.Context, ev outbox.Event) 
 			"SegmentCode":         payload.Audience.SegmentCode,
 			"Channels":            strings.Join(payload.Audience.Channels, ","),
 			"ControlGroupPercent": strconv.Itoa(payload.Audience.ControlGroupPercent),
+			"Priority":            strconv.Itoa(payload.Audience.Priority),
+			"ValueScore":          payload.Audience.ValueScore.String(),
+			"AudienceCap":         strconv.FormatInt(payload.Audience.AudienceCap, 10),
 			"ContentHash":         payload.ContentHash,
 			"PublishedAt":         payload.PublishedAt,
 		},

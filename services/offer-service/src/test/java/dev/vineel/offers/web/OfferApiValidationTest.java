@@ -45,16 +45,15 @@ class OfferApiValidationTest {
     @Test
     void malformedRequestsReturnFieldErrors() throws Exception {
         String body = """
-                {"name": "", "productCode": "CC-CASHBACK", "discountPercent": -5,
-                 "startDate": "2026-04-01", "endDate": "2026-04-30", "budgetCap": 1000,
-                 "eligibility": [], "audience": null}
+                {"name": "", "productCode": "CC-CASHBACK", "startDate": "2026-04-01", "endDate": "2026-04-30",
+                 "budgetCap": 1000, "terms": {}, "disclaimer": "", "messages": {}, "eligibility": [], "audience": null}
                 """;
         api.create(OfferApi.MAKER, body)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("validation_failed"))
                 .andExpect(jsonPath("$.errors.length()").value(3))
                 .andExpect(jsonPath("$.errors[0].field").value("audience"))
-                .andExpect(jsonPath("$.errors[1].field").value("discountPercent"))
+                .andExpect(jsonPath("$.errors[1].field").value("disclaimer"))
                 .andExpect(jsonPath("$.errors[2].field").value("name"));
     }
 
@@ -67,10 +66,31 @@ class OfferApiValidationTest {
     }
 
     @Test
-    void discountMustStayWithinTheProductCap() throws Exception {
+    void termsMustStayWithinTheProductSchema() throws Exception {
         api.create(OfferApi.MAKER, OfferApi.offerJson("Too generous", "CC-CASHBACK", "60", "2026-04-01", "2026-04-30"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors[0].field").value("discountPercent"));
+                .andExpect(jsonPath("$.errors[0].field").value("terms.introRate"))
+                .andExpect(jsonPath("$.errors[0].message").value("must be between 0 and 19.99"));
+    }
+
+    @Test
+    void channelMessagesAreValidatedPerField() throws Exception {
+        String body = OfferApi.springCashback().replace("Reply STOP to opt out.", "Reply to opt out.");
+        api.create(OfferApi.MAKER, body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("messages.SMS.body"))
+                .andExpect(jsonPath("$.errors[0].message").value("must include STOP (the opt-out keyword)"));
+    }
+
+    @Test
+    void termsKeepTheirExactDecimalValue() throws Exception {
+        String id = api.createOffer(OfferApi.offerJson("Exact", "CC-CASHBACK", "4.10", "2026-04-01", "2026-04-30"));
+        api.fetch(id)
+                .andExpect(jsonPath("$.terms.introRate").value(4.10))
+                .andExpect(jsonPath("$.terms.creditLimitMax").value(15000))
+                .andExpect(jsonPath("$.messages.SMS.body").value("Spring card offer. Reply STOP to opt out."))
+                .andExpect(jsonPath("$.audience.priority").value(50));
     }
 
     @Test
@@ -142,12 +162,20 @@ class OfferApiValidationTest {
     @Test
     void listsProductsAndOffers() throws Exception {
         mvc.perform(get("/api/v1/products"))
+                .andExpect(jsonPath("$.length()").value(14))
                 .andExpect(jsonPath("$[0].code").value("CC-CASHBACK"))
-                .andExpect(jsonPath("$[0].maxDiscountPercent").value(50));
+                .andExpect(jsonPath("$[0].type").value("CREDIT_CARD"))
+                .andExpect(jsonPath("$[0].disclaimerPhrases[0]").value("APR"))
+                .andExpect(jsonPath("$[0].terms[0].name").value("introRate"))
+                .andExpect(jsonPath("$[0].terms[0].max").value(19.99));
+        mvc.perform(get("/api/v1/channels"))
+                .andExpect(jsonPath("$[0].channel").value("EMAIL"))
+                .andExpect(jsonPath("$[0].subjectMax").value(60))
+                .andExpect(jsonPath("$[1].requiredText").value("STOP"));
 
         String id = api.createOffer(OfferApi.springCashback());
         api.update(id, OfferApi.MAKER, null,
-                        OfferApi.offerJson("Spring Cashback", "CC-CASHBACK", "12", "2026-04-01", "2026-04-30"))
+                        OfferApi.offerJson("Spring Cashback", "CC-CASHBACK", "0.99", "2026-04-01", "2026-04-30"))
                 .andExpect(status().isOk());
 
         mvc.perform(get("/api/v1/offers"))
