@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/marketingcloud"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/outbox"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/marketingcloud"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/outbox"
 )
 
 // EventTypeOfferPublished is the only event type the worker understands.

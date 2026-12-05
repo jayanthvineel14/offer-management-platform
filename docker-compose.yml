@@ -1,4 +1,4 @@
-name: offer-publishing-platform
+name: offer-management-platform
 
 # Local stack: browser -> web (nginx) -> offer-service -> postgres
 #                             sync-worker polls offer-service's outbox and calls mock-mc.

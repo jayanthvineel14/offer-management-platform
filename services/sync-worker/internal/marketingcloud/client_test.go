@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/mockmc"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/mockmc"
 )
 
 // fakeClock is a manually advanced clock shared by the client and the mock server.

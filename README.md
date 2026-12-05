@@ -1,4 +1,4 @@
-# Offer Publishing Platform
+# Offer Management Platform
 
 A small, complete system for authoring marketing offers, getting them approved by a second person, and publishing them to Salesforce Marketing Cloud without losing or duplicating anything along the way.
 

@@ -1,5 +1,5 @@
 {
-  "name": "offer-publishing-web",
+  "name": "offer-management-web",
   "version": "0.1.0",
   "scripts": {
     "ng": "ng",

@@ -8,9 +8,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/metrics"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/outbox"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/retry"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/metrics"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/outbox"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/retry"
 )
 
 // OutboxAPI is the part of offer-service the worker depends on.

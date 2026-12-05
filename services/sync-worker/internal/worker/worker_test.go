@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/idempotency"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/marketingcloud"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/metrics"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/mockmc"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/outbox"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/retry"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/idempotency"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/marketingcloud"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/metrics"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/mockmc"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/outbox"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/retry"
 )
 
 // fakeOfferService implements the internal outbox endpoints of offer-service.

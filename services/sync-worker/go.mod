@@ -1,3 +1,3 @@
-module github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker
+module github.com/jayanthvineel14/offer-management-platform/services/sync-worker
 
 go 1.24

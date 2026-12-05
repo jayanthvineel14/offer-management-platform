@@ -20,9 +20,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/config"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/healthcheck"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/mockmc"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/config"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/healthcheck"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/mockmc"
 )
 
 func main() {

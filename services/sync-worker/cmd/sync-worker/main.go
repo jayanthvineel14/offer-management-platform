@@ -16,14 +16,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/config"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/healthcheck"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/idempotency"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/marketingcloud"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/metrics"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/outbox"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/retry"
-	"github.com/jayanthvineel14/offer-publishing-platform/services/sync-worker/internal/worker"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/config"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/healthcheck"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/idempotency"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/marketingcloud"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/metrics"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/outbox"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/retry"
+	"github.com/jayanthvineel14/offer-management-platform/services/sync-worker/internal/worker"
 )
 
 func main() {
