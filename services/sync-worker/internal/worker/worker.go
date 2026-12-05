@@ -1,5 +1,5 @@
-// Package worker relays offer events from the offer-service outbox to
-// Marketing Cloud.
+// Package worker relays events from the offer-service outbox to Marketing
+// Cloud: published offers and decided audiences.
 package worker
 
 import (
@@ -16,13 +16,13 @@ import (
 // OutboxAPI is the part of offer-service the worker depends on.
 type OutboxAPI interface {
 	Pending(ctx context.Context, limit int) ([]outbox.Event, error)
-	Ack(ctx context.Context, eventID string) error
+	Ack(ctx context.Context, eventID string, ack outbox.Ack) error
 	Fail(ctx context.Context, eventID string, f outbox.Failure) error
 }
 
-// Publisher delivers one event downstream.
+// Publisher delivers one event downstream and says what to report in the ack.
 type Publisher interface {
-	Publish(ctx context.Context, ev outbox.Event) error
+	Publish(ctx context.Context, ev outbox.Event) (outbox.Ack, error)
 }
 
 // Store records idempotency keys of delivered events.
@@ -47,7 +47,21 @@ type Worker struct {
 	ReportTimeout time.Duration
 	Logger        *slog.Logger
 	Now           func() time.Time
+	// Group, when set, names the group an event belongs to (for audience
+	// deliveries, their decision run). After one event of a group fails
+	// permanently, the rest of the group in the same batch is left alone:
+	// offer-service has already withdrawn them.
+	Group func(outbox.Event) string
 }
+
+type outcome int
+
+const (
+	delivered outcome = iota
+	failed
+	failedPermanently
+	interrupted
+)
 
 // Run polls until ctx is cancelled. A full batch is followed immediately by
 // another poll so a backlog drains without waiting for the next tick.
@@ -82,17 +96,29 @@ func (w *Worker) RunOnce(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	failedGroups := make(map[string]bool)
 	for _, ev := range events {
 		if ctx.Err() != nil {
 			break
 		}
-		w.handle(ctx, ev)
+		group := ""
+		if w.Group != nil {
+			group = w.Group(ev)
+		}
+		if group != "" && failedGroups[group] {
+			w.logger().Info("skipping event of a group that already failed", "event_id", ev.EventID, "group", group)
+			continue
+		}
+		if w.handle(ctx, ev) == failedPermanently && group != "" {
+			failedGroups[group] = true
+		}
 	}
 	return len(events), nil
 }
 
-func (w *Worker) handle(ctx context.Context, ev outbox.Event) {
+func (w *Worker) handle(ctx context.Context, ev outbox.Event) outcome {
 	log := w.logger().With(
+		"event_type", ev.EventType,
 		"event_id", ev.EventID,
 		"offer_id", ev.OfferID,
 		"offer_version", ev.OfferVersion,
@@ -102,30 +128,34 @@ func (w *Worker) handle(ctx context.Context, ev outbox.Event) {
 	if ev.IdempotencyKey == "" {
 		w.Metrics.IncFailed()
 		w.fail(ctx, log, ev, outbox.Failure{Reason: "event has no idempotency key", Attempts: ev.Attempts, Permanent: true})
-		return
+		return failedPermanently
 	}
 	if w.Store.Seen(ev.IdempotencyKey) {
 		// Delivered before but the ack was lost (or the worker stopped
 		// before sending it). Acknowledge again without resending.
 		w.Metrics.IncDuplicate()
 		log.Info("event already delivered; acknowledging without resending")
-		w.ack(ctx, log, ev)
-		return
+		w.ack(ctx, log, ev, outbox.Ack{})
+		return delivered
 	}
 
-	attempts, err := w.deliver(ctx, log, ev)
+	attempts, ack, err := w.deliver(ctx, log, ev)
 	if err != nil {
 		if ctx.Err() != nil {
 			log.Info("delivery interrupted by shutdown; event stays pending", "attempts", attempts)
-			return
+			return interrupted
 		}
 		w.Metrics.IncFailed()
+		permanent := !retryable(err)
 		w.fail(ctx, log, ev, outbox.Failure{
 			Reason:    err.Error(),
 			Attempts:  ev.Attempts + attempts,
-			Permanent: !retryable(err),
+			Permanent: permanent,
 		})
-		return
+		if permanent {
+			return failedPermanently
+		}
+		return failed
 	}
 
 	// Record the key before acknowledging: if the ack is lost, the next
@@ -135,21 +165,23 @@ func (w *Worker) handle(ctx context.Context, ev outbox.Event) {
 	}
 	w.Metrics.IncProcessed(w.now())
 	log.Info("event delivered", "attempts", attempts)
-	w.ack(ctx, log, ev)
+	w.ack(ctx, log, ev, ack)
+	return delivered
 }
 
 // deliver publishes ev, retrying retryable failures with backoff. It returns
-// the number of attempts made in this call.
-func (w *Worker) deliver(ctx context.Context, log *slog.Logger, ev outbox.Event) (int, error) {
+// the number of attempts made in this call and what to acknowledge.
+func (w *Worker) deliver(ctx context.Context, log *slog.Logger, ev outbox.Event) (int, outbox.Ack, error) {
 	maxAttempts := max(w.MaxAttempts, 1)
 	var err error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		err = w.Publisher.Publish(ctx, ev)
+		var ack outbox.Ack
+		ack, err = w.Publisher.Publish(ctx, ev)
 		if err == nil {
-			return attempt, nil
+			return attempt, ack, nil
 		}
 		if ctx.Err() != nil || !retryable(err) {
-			return attempt, err
+			return attempt, outbox.Ack{}, err
 		}
 		if attempt == maxAttempts {
 			break
@@ -157,16 +189,16 @@ func (w *Worker) deliver(ctx context.Context, log *slog.Logger, ev outbox.Event)
 		delay := w.Backoff.Delay(attempt)
 		log.Warn("delivery attempt failed; retrying", "attempt", attempt, "retry_in", delay.String(), "error", err.Error())
 		if sleepErr := retry.Sleep(ctx, delay); sleepErr != nil {
-			return attempt, sleepErr
+			return attempt, outbox.Ack{}, sleepErr
 		}
 	}
-	return maxAttempts, err
+	return maxAttempts, outbox.Ack{}, err
 }
 
-func (w *Worker) ack(ctx context.Context, log *slog.Logger, ev outbox.Event) {
+func (w *Worker) ack(ctx context.Context, log *slog.Logger, ev outbox.Event, ack outbox.Ack) {
 	rctx, cancel := w.reportContext(ctx)
 	defer cancel()
-	if err := w.Outbox.Ack(rctx, ev.EventID); err != nil {
+	if err := w.Outbox.Ack(rctx, ev.EventID, ack); err != nil {
 		log.Warn("ack failed; the event will be redelivered and acknowledged again", "error", err.Error())
 	}
 }

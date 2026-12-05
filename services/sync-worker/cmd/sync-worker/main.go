@@ -1,5 +1,6 @@
-// Command sync-worker relays offer.published events from the offer-service
-// outbox to Marketing Cloud.
+// Command sync-worker relays events from the offer-service outbox to
+// Marketing Cloud: offer.published events and audience.delivery events for
+// decided audiences.
 //
 // "sync-worker healthcheck" probes a running worker's /healthz and exits 0 or 1;
 // the container image uses it as its HEALTHCHECK.
@@ -54,19 +55,31 @@ func run() error {
 	httpClient := &http.Client{Timeout: cfg.HTTPTimeout}
 	reg := &metrics.Registry{}
 
+	mc := marketingcloud.NewClient(marketingcloud.Config{
+		AuthURL:      cfg.MCAuthURL,
+		RestURL:      cfg.MCRestURL,
+		ClientID:     cfg.MCClientID,
+		ClientSecret: cfg.MCClientSecret,
+		AccountID:    cfg.MCAccountID,
+	}, httpClient, nil)
 	w := &worker.Worker{
 		Outbox: outbox.NewClient(cfg.OfferServiceURL, httpClient),
-		Publisher: &worker.MarketingCloudPublisher{
-			Client: marketingcloud.NewClient(marketingcloud.Config{
-				AuthURL:      cfg.MCAuthURL,
-				RestURL:      cfg.MCRestURL,
-				ClientID:     cfg.MCClientID,
-				ClientSecret: cfg.MCClientSecret,
-				AccountID:    cfg.MCAccountID,
-			}, httpClient, nil),
-			DataExtensionKey:   cfg.DataExtensionKey,
-			EventDefinitionKey: cfg.EventDefinitionKey,
+		Publisher: worker.Router{
+			Offers: &worker.MarketingCloudPublisher{
+				Client:             mc,
+				DataExtensionKey:   cfg.DataExtensionKey,
+				EventDefinitionKey: cfg.EventDefinitionKey,
+			},
+			Audiences: &worker.AudiencePublisher{
+				Client:             mc,
+				RunsDir:            cfg.RunsDir,
+				DataExtensionKey:   cfg.AudienceDataExtensionKey,
+				EventDefinitionKey: cfg.AudienceEventDefinitionKey,
+				BatchSize:          cfg.AudienceBatchSize,
+				Metrics:            reg,
+			},
 		},
+		Group:         worker.AudienceRunID,
 		Store:         store,
 		Metrics:       reg,
 		Backoff:       retry.Backoff{Base: cfg.BackoffBase, Max: cfg.BackoffMax},
@@ -100,6 +113,7 @@ func run() error {
 		"offer_service_url", cfg.OfferServiceURL,
 		"poll_interval", cfg.PollInterval.String(),
 		"max_attempts", cfg.MaxAttempts,
+		"runs_dir", cfg.RunsDir,
 		"known_keys", store.Len(),
 	)
 

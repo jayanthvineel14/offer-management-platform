@@ -155,3 +155,31 @@ func TestCancelledContextIsNotRetryable(t *testing.T) {
 		t.Fatalf("error = %v, want non-retryable cancellation", err)
 	}
 }
+
+func TestCountRowsFiltersAndRefreshesTheToken(t *testing.T) {
+	c, mc, _ := setup(t, time.Hour)
+	ctx := context.Background()
+	rows := []Row{
+		{Keys: map[string]string{"RunId": "r1", "Channel": "EMAIL", "CustomerKey": "a"}},
+		{Keys: map[string]string{"RunId": "r1", "Channel": "EMAIL", "CustomerKey": "b"}},
+		{Keys: map[string]string{"RunId": "r'2", "Channel": "EMAIL", "CustomerKey": "a"}},
+	}
+	if err := c.UpsertRows(ctx, "AUD", rows); err != nil {
+		t.Fatal(err)
+	}
+	mc.ExpireTokens()
+	n, err := c.CountRows(ctx, "AUD", map[string]string{"RunId": "r1", "Channel": "EMAIL"})
+	if err != nil || n != 2 {
+		t.Fatalf("CountRows = %d, %v; want 2", n, err)
+	}
+	if n, err := c.CountRows(ctx, "AUD", map[string]string{"RunId": "r'2"}); err != nil || n != 1 {
+		t.Fatalf("quoted value: CountRows = %d, %v; want 1", n, err)
+	}
+	if st := mc.State(); st.TokenRequests != 2 {
+		t.Fatalf("token requests = %d, want 2 (one refresh after the 401)", st.TokenRequests)
+	}
+	mc.FailOperation("count", 1, http.StatusTooManyRequests)
+	if _, err := c.CountRows(ctx, "AUD", nil); !IsRetryable(err) {
+		t.Fatalf("429 should be retryable, got %v", err)
+	}
+}

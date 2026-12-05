@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,12 +30,14 @@ type fakeOfferService struct {
 	// that offer-service never received.
 	keepAcked bool
 	acks      map[string]int
+	ackBodies map[string]string
 	failures  []outbox.Failure
+	failedIDs []string
 }
 
 func newFakeOfferService(t *testing.T, events ...outbox.Event) (*fakeOfferService, *httptest.Server) {
 	t.Helper()
-	f := &fakeOfferService{pending: events, acks: make(map[string]int)}
+	f := &fakeOfferService{pending: events, acks: make(map[string]int), ackBodies: make(map[string]string)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /internal/outbox", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
@@ -47,6 +50,8 @@ func newFakeOfferService(t *testing.T, events ...outbox.Event) (*fakeOfferServic
 		defer f.mu.Unlock()
 		id := r.PathValue("id")
 		f.acks[id]++
+		body, _ := io.ReadAll(r.Body)
+		f.ackBodies[id] = string(body)
 		if !f.keepAcked {
 			f.remove(id)
 		}
@@ -61,6 +66,7 @@ func newFakeOfferService(t *testing.T, events ...outbox.Event) (*fakeOfferServic
 			return
 		}
 		f.failures = append(f.failures, body)
+		f.failedIDs = append(f.failedIDs, r.PathValue("id"))
 		f.remove(r.PathValue("id"))
 		w.WriteHeader(http.StatusOK)
 	})
@@ -368,5 +374,31 @@ func TestRunPollsUntilCancelled(t *testing.T) {
 	}
 	if got := len(h.mc.State().JourneyEntries); got != 2 {
 		t.Fatalf("journey entries = %d, want 2", got)
+	}
+}
+
+func TestAfterAPermanentAudienceFailureTheRestOfTheRunIsLeftAlone(t *testing.T) {
+	audiences := newAudienceHarness(t, nil)
+	goodFile, goodSHA := audiences.writeAudience(t, "run-b", "offer-1", 20)
+	broken := audienceEvent("a1", "run-a", "offer-1", goodFile, strings.Repeat("0", 64), 20, seeds)
+	sameRun := audienceEvent("a2", "run-a", "offer-2", goodFile, goodSHA, 20, seeds)
+	otherRun := audienceEvent("b1", "run-b", "offer-1", goodFile, goodSHA, 20, seeds)
+
+	h := newHarness(t, broken, sameRun, otherRun)
+	h.worker.Publisher = Router{Offers: h.worker.Publisher, Audiences: audiences.publisher}
+	h.worker.Group = AudienceRunID
+	if _, err := h.worker.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.offers.mu.Lock()
+	defer h.offers.mu.Unlock()
+	if strings.Join(h.offers.failedIDs, ",") != "evt-a1" || !h.offers.failures[0].Permanent {
+		t.Fatalf("failures = %v %+v, want only evt-a1, permanent", h.offers.failedIDs, h.offers.failures)
+	}
+	if h.offers.acks["evt-a2"] != 0 {
+		t.Fatal("an audience of the failed run was delivered")
+	}
+	if h.offers.acks["evt-b1"] != 1 || h.offers.ackBodies["evt-b1"] != `{"acceptedRows":22}` {
+		t.Fatalf("other run ack = %d %q", h.offers.acks["evt-b1"], h.offers.ackBodies["evt-b1"])
 	}
 }

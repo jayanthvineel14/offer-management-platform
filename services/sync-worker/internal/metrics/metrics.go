@@ -17,6 +17,8 @@ type Registry struct {
 	failed      atomic.Int64
 	duplicates  atomic.Int64
 	lastSuccess atomic.Int64 // Unix seconds, 0 until the first success
+	rows        atomic.Int64
+	reconcile   atomic.Int64
 }
 
 // IncProcessed counts an event delivered to Marketing Cloud and records the time.
@@ -31,21 +33,31 @@ func (r *Registry) IncFailed() { r.failed.Add(1) }
 // IncDuplicate counts an event skipped because its idempotency key was already processed.
 func (r *Registry) IncDuplicate() { r.duplicates.Add(1) }
 
+// AddAudienceRows counts audience rows uploaded to a data extension.
+func (r *Registry) AddAudienceRows(n int64) { r.rows.Add(n) }
+
+// IncReconciliationFailure counts audiences whose row count in Marketing Cloud did not match the decision.
+func (r *Registry) IncReconciliationFailure() { r.reconcile.Add(1) }
+
 // Snapshot is a point-in-time copy of the counters.
 type Snapshot struct {
-	Processed   int64
-	Failed      int64
-	Duplicates  int64
-	LastSuccess int64
+	Processed              int64
+	Failed                 int64
+	Duplicates             int64
+	LastSuccess            int64
+	AudienceRows           int64
+	ReconciliationFailures int64
 }
 
 // Snapshot returns the current counter values.
 func (r *Registry) Snapshot() Snapshot {
 	return Snapshot{
-		Processed:   r.processed.Load(),
-		Failed:      r.failed.Load(),
-		Duplicates:  r.duplicates.Load(),
-		LastSuccess: r.lastSuccess.Load(),
+		Processed:              r.processed.Load(),
+		Failed:                 r.failed.Load(),
+		Duplicates:             r.duplicates.Load(),
+		LastSuccess:            r.lastSuccess.Load(),
+		AudienceRows:           r.rows.Load(),
+		ReconciliationFailures: r.reconcile.Load(),
 	}
 }
 
@@ -62,6 +74,8 @@ func (r *Registry) WriteText(w io.Writer) error {
 	write("events_failed_total", "counter", "Outbox events whose delivery failed and was reported to offer-service.", s.Failed)
 	write("events_duplicate_total", "counter", "Outbox events skipped because their idempotency key was already processed.", s.Duplicates)
 	write("last_success_timestamp", "gauge", "Unix time in seconds of the last successful delivery, 0 if none.", s.LastSuccess)
+	write("audience_rows_uploaded_total", "counter", "Audience rows upserted into Marketing Cloud data extensions.", s.AudienceRows)
+	write("audience_reconciliation_failures_total", "counter", "Audiences whose row count in Marketing Cloud did not match the decision.", s.ReconciliationFailures)
 	return bw.Flush()
 }
 

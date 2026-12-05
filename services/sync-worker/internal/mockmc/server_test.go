@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -136,5 +138,114 @@ func TestAdminEndpoints(t *testing.T) {
 	entry := map[string]any{"ContactKey": "c1", "EventDefinitionKey": "evt"}
 	if resp := post(t, srv.URL+"/interaction/v1/events", token, entry); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expired token accepted: %d", resp.StatusCode)
+	}
+}
+
+func get(t *testing.T, url, token string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	return resp
+}
+
+func audienceRows(run string, keys ...string) []map[string]any {
+	rows := make([]map[string]any, 0, len(keys))
+	for _, k := range keys {
+		rows = append(rows, map[string]any{
+			"keys":   map[string]any{"RunId": run, "OfferId": "o1", "Channel": "EMAIL", "CustomerKey": k},
+			"values": map[string]any{"IsSeed": strings.HasPrefix(k, "seed")},
+		})
+	}
+	return rows
+}
+
+func TestCountsRowsMatchingAFilter(t *testing.T) {
+	_, srv := newTestServer(t, nil)
+	token := fetchToken(t, srv.URL)
+	post(t, srv.URL+"/hub/v1/dataevents/key:AUD/rowset", token, audienceRows("r1", "a", "b", "seed-1"))
+	post(t, srv.URL+"/hub/v1/dataevents/key:AUD/rowset", token, audienceRows("r2", "a"))
+
+	count := func(filter string) int {
+		resp := get(t, srv.URL+"/data/v1/customobjectdata/key/AUD/rowset?$filter="+url.QueryEscape(filter), token)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d for %q", resp.StatusCode, filter)
+		}
+		var body struct {
+			Count int `json:"count"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		return body.Count
+	}
+	if got := count("RunId eq 'r1' and Channel eq 'EMAIL'"); got != 3 {
+		t.Fatalf("r1 count = %d, want 3", got)
+	}
+	if got := count("RunId eq 'r2'"); got != 1 {
+		t.Fatalf("r2 count = %d, want 1", got)
+	}
+	if got := count(""); got != 4 {
+		t.Fatalf("unfiltered count = %d, want 4", got)
+	}
+	resp := get(t, srv.URL+"/data/v1/customobjectdata/key/AUD/rowset?$filter="+url.QueryEscape("RunId > 'r1'"), token)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unsupported filter: status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestFailuresCanTargetOneOperationAndRowsCanBeDropped(t *testing.T) {
+	mc, srv := newTestServer(t, nil)
+	token := fetchToken(t, srv.URL)
+	if resp := post(t, srv.URL+"/admin/fail", "", map[string]any{"count": 1, "status": 500, "operation": "journey"}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin fail status = %d", resp.StatusCode)
+	}
+	if resp := post(t, srv.URL+"/admin/fail", "", map[string]any{"count": 1, "operation": "everything"}); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown operation accepted: %d", resp.StatusCode)
+	}
+	if resp := post(t, srv.URL+"/hub/v1/dataevents/key:AUD/rowset", token, audienceRows("r1", "a")); resp.StatusCode != http.StatusOK {
+		t.Fatalf("rowset should not be affected: %d", resp.StatusCode)
+	}
+	entry := map[string]any{"ContactKey": "c1", "EventDefinitionKey": "evt"}
+	if resp := post(t, srv.URL+"/interaction/v1/events", token, entry); resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("journey status = %d, want 500", resp.StatusCode)
+	}
+
+	if resp := post(t, srv.URL+"/admin/drop-rows", "", map[string]int{"count": 2}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("drop-rows status = %d", resp.StatusCode)
+	}
+	post(t, srv.URL+"/hub/v1/dataevents/key:AUD/rowset", token, audienceRows("r1", "b", "c", "d"))
+	st := mc.State()
+	if st.DroppedRows != 2 || st.RowCounts["AUD"] != 2 {
+		t.Fatalf("dropped = %d, stored = %d; want 2 and 2", st.DroppedRows, st.RowCounts["AUD"])
+	}
+
+	resp := get(t, srv.URL+"/admin/state?rows=none", "")
+	var summary map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&summary); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := summary["rows"]; ok {
+		t.Fatal("rows=none still returned rows")
+	}
+
+	resp = get(t, srv.URL+"/admin/audience?runId=r1&offerId=o1&channel=EMAIL", "")
+	var audience struct {
+		CustomerKeys []string `json:"customerKeys"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&audience); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(audience.CustomerKeys, ",") != "a,d" {
+		t.Fatalf("audience keys = %v, want [a d]", audience.CustomerKeys)
 	}
 }

@@ -30,38 +30,49 @@ type Worker struct {
 	MCAccountID        string
 	DataExtensionKey   string
 	EventDefinitionKey string
-	PollInterval       time.Duration
-	BatchSize          int
-	MaxAttempts        int
-	BackoffBase        time.Duration
-	BackoffMax         time.Duration
-	HTTPTimeout        time.Duration
-	StateFile          string
-	ListenAddr         string
-	LogLevel           slog.Level
+	// Audience delivery: where the decision engine writes run outputs, the
+	// data extension audiences are loaded into, the journey entry event that
+	// starts their journey, and how many rows go in one upsert request.
+	RunsDir                    string
+	AudienceDataExtensionKey   string
+	AudienceEventDefinitionKey string
+	AudienceBatchSize          int
+	PollInterval               time.Duration
+	BatchSize                  int
+	MaxAttempts                int
+	BackoffBase                time.Duration
+	BackoffMax                 time.Duration
+	HTTPTimeout                time.Duration
+	StateFile                  string
+	ListenAddr                 string
+	LogLevel                   slog.Level
 }
 
 // LoadWorker reads the worker configuration. All problems are reported together.
 func LoadWorker(lookup LookupFunc) (Worker, error) {
 	e := &env{lookup: lookup}
 	c := Worker{
-		OfferServiceURL:    e.url("OFFER_SERVICE_URL", "http://localhost:8080"),
-		MCAuthURL:          e.url("MC_AUTH_URL", "http://localhost:9090"),
-		MCRestURL:          e.url("MC_REST_URL", "http://localhost:9090"),
-		MCClientID:         e.required("MC_CLIENT_ID"),
-		MCClientSecret:     e.required("MC_CLIENT_SECRET"),
-		MCAccountID:        e.str("MC_ACCOUNT_ID", ""),
-		DataExtensionKey:   e.str("MC_DATA_EXTENSION_KEY", "OFFERS"),
-		EventDefinitionKey: e.str("MC_EVENT_DEFINITION_KEY", "APIEvent-offer-published"),
-		PollInterval:       e.duration("POLL_INTERVAL", 2*time.Second),
-		BatchSize:          e.integer("BATCH_SIZE", 10, 1, 100),
-		MaxAttempts:        e.integer("MAX_ATTEMPTS", 5, 1, 20),
-		BackoffBase:        e.duration("BACKOFF_BASE", 200*time.Millisecond),
-		BackoffMax:         e.duration("BACKOFF_MAX", 10*time.Second),
-		HTTPTimeout:        e.duration("HTTP_TIMEOUT", 10*time.Second),
-		StateFile:          e.str("STATE_FILE", "data/processed-keys.json"),
-		ListenAddr:         e.str("LISTEN_ADDR", DefaultWorkerListenAddr),
-		LogLevel:           e.level("LOG_LEVEL", slog.LevelInfo),
+		OfferServiceURL:            e.url("OFFER_SERVICE_URL", "http://localhost:8080"),
+		MCAuthURL:                  e.url("MC_AUTH_URL", "http://localhost:9090"),
+		MCRestURL:                  e.url("MC_REST_URL", "http://localhost:9090"),
+		MCClientID:                 e.required("MC_CLIENT_ID"),
+		MCClientSecret:             e.required("MC_CLIENT_SECRET"),
+		MCAccountID:                e.str("MC_ACCOUNT_ID", ""),
+		DataExtensionKey:           e.str("MC_DATA_EXTENSION_KEY", "OFFERS"),
+		EventDefinitionKey:         e.str("MC_EVENT_DEFINITION_KEY", "APIEvent-offer-published"),
+		RunsDir:                    e.str("RUNS_DIR", "data/runs"),
+		AudienceDataExtensionKey:   e.str("MC_AUDIENCE_DATA_EXTENSION_KEY", "OFFER_AUDIENCES"),
+		AudienceEventDefinitionKey: e.str("MC_AUDIENCE_EVENT_DEFINITION_KEY", "APIEvent-audience-ready"),
+		AudienceBatchSize:          e.integer("AUDIENCE_BATCH_SIZE", 500, 1, 5000),
+		PollInterval:               e.duration("POLL_INTERVAL", 2*time.Second),
+		BatchSize:                  e.integer("BATCH_SIZE", 10, 1, 100),
+		MaxAttempts:                e.integer("MAX_ATTEMPTS", 5, 1, 20),
+		BackoffBase:                e.duration("BACKOFF_BASE", 200*time.Millisecond),
+		BackoffMax:                 e.duration("BACKOFF_MAX", 10*time.Second),
+		HTTPTimeout:                e.duration("HTTP_TIMEOUT", 10*time.Second),
+		StateFile:                  e.str("STATE_FILE", "data/processed-keys.json"),
+		ListenAddr:                 e.str("LISTEN_ADDR", DefaultWorkerListenAddr),
+		LogLevel:                   e.level("LOG_LEVEL", slog.LevelInfo),
 	}
 	if c.BackoffMax < c.BackoffBase {
 		e.errs = append(e.errs, fmt.Errorf("BACKOFF_MAX (%s) must not be smaller than BACKOFF_BASE (%s)", c.BackoffMax, c.BackoffBase))

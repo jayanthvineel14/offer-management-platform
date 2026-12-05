@@ -39,7 +39,7 @@ func TestPendingDecodesEvents(t *testing.T) {
 
 func TestAckAndFail(t *testing.T) {
 	var gotFail Failure
-	var paths []string
+	var paths, ackBodies []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.Method+" "+r.URL.Path)
 		if strings.HasSuffix(r.URL.Path, "/fail") {
@@ -47,18 +47,29 @@ func TestAckAndFail(t *testing.T) {
 				t.Errorf("decode fail body: %v", err)
 			}
 		}
+		if strings.HasSuffix(r.URL.Path, "/ack") {
+			body, _ := io.ReadAll(r.Body)
+			ackBodies = append(ackBodies, r.Header.Get("Content-Type")+" "+string(body))
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
 
 	c := NewClient(srv.URL, srv.Client())
-	if err := c.Ack(context.Background(), "e1"); err != nil {
+	if err := c.Ack(context.Background(), "e1", Ack{}); err != nil {
 		t.Fatalf("Ack: %v", err)
+	}
+	accepted := int64(1002)
+	if err := c.Ack(context.Background(), "e3", Ack{AcceptedRows: &accepted}); err != nil {
+		t.Fatalf("Ack with rows: %v", err)
 	}
 	if err := c.Fail(context.Background(), "e2", Failure{Reason: "boom", Attempts: 3}); err != nil {
 		t.Fatalf("Fail: %v", err)
 	}
-	want := []string{"POST /internal/outbox/e1/ack", "POST /internal/outbox/e2/fail"}
+	if want := []string{" ", `application/json {"acceptedRows":1002}`}; strings.Join(ackBodies, "|") != strings.Join(want, "|") {
+		t.Errorf("ack bodies = %q, want %q", ackBodies, want)
+	}
+	want := []string{"POST /internal/outbox/e1/ack", "POST /internal/outbox/e3/ack", "POST /internal/outbox/e2/fail"}
 	if strings.Join(paths, ",") != strings.Join(want, ",") {
 		t.Errorf("paths = %v, want %v", paths, want)
 	}
@@ -74,7 +85,7 @@ func TestNon2xxIsAnError(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.URL, nil)
-	if err := c.Ack(context.Background(), "missing"); err == nil || !strings.Contains(err.Error(), "404") {
+	if err := c.Ack(context.Background(), "missing", Ack{}); err == nil || !strings.Contains(err.Error(), "404") {
 		t.Fatalf("Ack error = %v, want 404", err)
 	}
 	if _, err := c.Pending(context.Background(), 1); err == nil {

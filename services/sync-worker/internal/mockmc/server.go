@@ -1,18 +1,30 @@
 // Package mockmc is an in-memory stand-in for the parts of the Marketing Cloud
 // REST API the worker uses: the client-credentials token endpoint, data
-// extension row upserts and journey entry events. It can be told to fail the
-// next N API calls so retry and dead-letter paths can be exercised locally.
+// extension row upserts and counts, and journey entry events. Failures can be
+// injected per operation (fail the next N calls with a status, or accept rows
+// without storing them) so retry, dead-letter and reconciliation paths can be
+// exercised locally.
 package mockmc
 
 import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+)
+
+// Operations that failures can be injected into.
+const (
+	OpAny     = "any"
+	OpRowset  = "rowset"
+	OpJourney = "journey"
+	OpCount   = "count"
 )
 
 // Config configures the mock server.
@@ -45,8 +57,15 @@ type State struct {
 	APIRequests    int            `json:"apiRequests"`
 	FailedRequests int            `json:"failedRequests"`
 	FailRemaining  int            `json:"failRemaining"`
-	Rows           []Row          `json:"rows"`
+	DroppedRows    int            `json:"droppedRows"`
+	RowCounts      map[string]int `json:"rowCounts"`
+	Rows           []Row          `json:"rows,omitempty"`
 	JourneyEntries []JourneyEntry `json:"journeyEntries"`
+}
+
+type injection struct {
+	remaining int
+	status    int
 }
 
 // Server is an http.Handler implementing the mock API.
@@ -58,8 +77,9 @@ type Server struct {
 	tokens         map[string]time.Time
 	rows           map[string]Row
 	entries        []JourneyEntry
-	failRemaining  int
-	failStatus     int
+	failures       map[string]*injection
+	dropRows       int
+	droppedRows    int
 	tokenRequests  int
 	apiRequests    int
 	failedRequests int
@@ -74,16 +94,19 @@ func New(cfg Config) *Server {
 		cfg.Now = time.Now
 	}
 	s := &Server{
-		cfg:        cfg,
-		mux:        http.NewServeMux(),
-		tokens:     make(map[string]time.Time),
-		rows:       make(map[string]Row),
-		failStatus: http.StatusServiceUnavailable,
+		cfg:      cfg,
+		mux:      http.NewServeMux(),
+		tokens:   make(map[string]time.Time),
+		rows:     make(map[string]Row),
+		failures: make(map[string]*injection),
 	}
 	s.mux.HandleFunc("POST /v2/token", s.handleToken)
 	s.mux.HandleFunc("POST /hub/v1/dataevents/{key}/rowset", s.handleRowset)
+	s.mux.HandleFunc("GET /data/v1/customobjectdata/key/{key}/rowset", s.handleCount)
 	s.mux.HandleFunc("POST /interaction/v1/events", s.handleJourneyEvent)
 	s.mux.HandleFunc("POST /admin/fail", s.handleAdminFail)
+	s.mux.HandleFunc("POST /admin/drop-rows", s.handleAdminDropRows)
+	s.mux.HandleFunc("GET /admin/audience", s.handleAdminAudience)
 	s.mux.HandleFunc("POST /admin/expire-tokens", s.handleAdminExpire)
 	s.mux.HandleFunc("GET /admin/state", s.handleAdminState)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -94,15 +117,29 @@ func New(cfg Config) *Server {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
 
-// FailNext makes the next n data API calls (rowset and journey events) fail
-// with the given HTTP status.
+// FailNext makes the next n data API calls of any kind fail with the given
+// HTTP status (503 when status is 0).
 func (s *Server) FailNext(n, status int) {
+	s.FailOperation(OpAny, n, status)
+}
+
+// FailOperation makes the next n calls of one operation (rowset, journey or
+// count) fail with the given HTTP status (503 when status is 0).
+func (s *Server) FailOperation(op string, n, status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.failRemaining = n
-	if status != 0 {
-		s.failStatus = status
+	if status == 0 {
+		status = http.StatusServiceUnavailable
 	}
+	s.failures[op] = &injection{remaining: n, status: status}
+}
+
+// DropRows makes the server accept the next n upserted rows without storing
+// them, the silent loss a reconciliation check has to catch.
+func (s *Server) DropRows(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dropRows = n
 }
 
 // ExpireTokens invalidates every issued token, as if they had all expired.
@@ -125,11 +162,21 @@ func (s *Server) State() State {
 	for _, k := range keys {
 		rows = append(rows, s.rows[k])
 	}
+	counts := make(map[string]int)
+	for _, r := range rows {
+		counts[r.DataExtension]++
+	}
+	failRemaining := 0
+	for _, f := range s.failures {
+		failRemaining += f.remaining
+	}
 	return State{
 		TokenRequests:  s.tokenRequests,
 		APIRequests:    s.apiRequests,
 		FailedRequests: s.failedRequests,
-		FailRemaining:  s.failRemaining,
+		FailRemaining:  failRemaining,
+		DroppedRows:    s.droppedRows,
+		RowCounts:      counts,
 		Rows:           rows,
 		JourneyEntries: append([]JourneyEntry(nil), s.entries...),
 	}
@@ -170,9 +217,10 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// beginAPICall authenticates the request and applies failure injection.
-// It returns false after writing an error response. Callers must hold s.mu.
-func (s *Server) beginAPICall(w http.ResponseWriter, r *http.Request) bool {
+// beginAPICall authenticates the request and applies failure injection for
+// the operation. It returns false after writing an error response. Callers
+// must hold s.mu.
+func (s *Server) beginAPICall(w http.ResponseWriter, r *http.Request, op string) bool {
 	s.apiRequests++
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	expiry, known := s.tokens[token]
@@ -180,11 +228,13 @@ func (s *Server) beginAPICall(w http.ResponseWriter, r *http.Request) bool {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"message": "Not Authorized", "errorcode": 0})
 		return false
 	}
-	if s.failRemaining > 0 {
-		s.failRemaining--
-		s.failedRequests++
-		writeJSON(w, s.failStatus, map[string]any{"message": "injected failure"})
-		return false
+	for _, key := range []string{op, OpAny} {
+		if f := s.failures[key]; f != nil && f.remaining > 0 {
+			f.remaining--
+			s.failedRequests++
+			writeJSON(w, f.status, map[string]any{"message": "injected failure"})
+			return false
+		}
 	}
 	return true
 }
@@ -197,7 +247,7 @@ type rowsetItem struct {
 func (s *Server) handleRowset(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.beginAPICall(w, r) {
+	if !s.beginAPICall(w, r, OpRowset) {
 		return
 	}
 	deKey, ok := strings.CutPrefix(r.PathValue("key"), "key:")
@@ -217,6 +267,11 @@ func (s *Server) handleRowset(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, item := range items {
+		if s.dropRows > 0 {
+			s.dropRows--
+			s.droppedRows++
+			continue
+		}
 		// json.Marshal sorts map keys, so this is a stable identity for the row.
 		id, _ := json.Marshal(item.Keys)
 		s.rows[deKey+"|"+string(id)] = Row{DataExtension: deKey, Keys: item.Keys, Values: item.Values}
@@ -224,10 +279,61 @@ func (s *Server) handleRowset(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
+// handleCount answers GET .../rowset?$filter=Field eq 'value' and ... with
+// the number of matching rows. Fields are looked up in keys, then values.
+func (s *Server) handleCount(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.beginAPICall(w, r, OpCount) {
+		return
+	}
+	filter, err := parseFilter(r.URL.Query().Get("$filter"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": err.Error()})
+		return
+	}
+	deKey := r.PathValue("key")
+	count := 0
+	for _, row := range s.rows {
+		if row.DataExtension == deKey && matches(row, filter) {
+			count++
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"count": count, "page": 1, "pageSize": 0, "items": []any{}})
+}
+
+func parseFilter(expr string) (map[string]string, error) {
+	filter := make(map[string]string)
+	if strings.TrimSpace(expr) == "" {
+		return filter, nil
+	}
+	for _, clause := range strings.Split(expr, " and ") {
+		field, value, ok := strings.Cut(strings.TrimSpace(clause), " eq ")
+		if !ok || len(value) < 2 || value[0] != '\'' || value[len(value)-1] != '\'' {
+			return nil, fmt.Errorf("unsupported $filter clause %q; use Field eq 'value'", clause)
+		}
+		filter[strings.TrimSpace(field)] = strings.ReplaceAll(value[1:len(value)-1], "''", "'")
+	}
+	return filter, nil
+}
+
+func matches(row Row, filter map[string]string) bool {
+	for field, want := range filter {
+		got, ok := row.Keys[field]
+		if !ok {
+			got, ok = row.Values[field]
+		}
+		if !ok || fmt.Sprint(got) != want {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) handleJourneyEvent(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.beginAPICall(w, r) {
+	if !s.beginAPICall(w, r, OpJourney) {
 		return
 	}
 	var entry JourneyEntry
@@ -241,15 +347,60 @@ func (s *Server) handleJourneyEvent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAdminFail(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Count  int `json:"count"`
-		Status int `json:"status"`
+		Count     int    `json:"count"`
+		Status    int    `json:"status"`
+		Operation string `json:"operation"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Count < 0 || (req.Status != 0 && (req.Status < 400 || req.Status > 599)) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"message": `expected {"count": n, "status": 4xx or 5xx}`})
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if req.Operation == "" {
+		req.Operation = OpAny
+	}
+	validOp := req.Operation == OpAny || req.Operation == OpRowset || req.Operation == OpJourney || req.Operation == OpCount
+	if err != nil || req.Count < 0 || (req.Status != 0 && (req.Status < 400 || req.Status > 599)) || !validOp {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"message": `expected {"count": n, "status": 4xx or 5xx, "operation": "any", "rowset", "journey" or "count"}`,
+		})
 		return
 	}
-	s.FailNext(req.Count, req.Status)
-	writeJSON(w, http.StatusOK, s.State())
+	s.FailOperation(req.Operation, req.Count, req.Status)
+	writeJSON(w, http.StatusOK, s.summary())
+}
+
+func (s *Server) handleAdminDropRows(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Count int `json:"count"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Count < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": `expected {"count": n}`})
+		return
+	}
+	s.DropRows(req.Count)
+	writeJSON(w, http.StatusOK, s.summary())
+}
+
+// handleAdminAudience lists customer keys stored for one delivered audience
+// (seed rows excluded), so demos can report responses for real recipients.
+func (s *Server) handleAdminAudience(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit, err := strconv.Atoi(q.Get("limit"))
+	if err != nil || limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	keys := make([]string, 0)
+	for _, row := range s.rows {
+		if fmt.Sprint(row.Keys["RunId"]) != q.Get("runId") || fmt.Sprint(row.Keys["OfferId"]) != q.Get("offerId") ||
+			fmt.Sprint(row.Keys["Channel"]) != q.Get("channel") || row.Values["IsSeed"] == true {
+			continue
+		}
+		keys = append(keys, fmt.Sprint(row.Keys["CustomerKey"]))
+	}
+	sort.Strings(keys)
+	if len(keys) > limit {
+		keys = keys[:limit]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"customerKeys": keys})
 }
 
 func (s *Server) handleAdminExpire(w http.ResponseWriter, _ *http.Request) {
@@ -257,8 +408,20 @@ func (s *Server) handleAdminExpire(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) handleAdminState(w http.ResponseWriter, _ *http.Request) {
+// handleAdminState returns the full state; ?rows=none leaves out the rows,
+// which can run to many thousands once audiences are delivered.
+func (s *Server) handleAdminState(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("rows") == "none" {
+		writeJSON(w, http.StatusOK, s.summary())
+		return
+	}
 	writeJSON(w, http.StatusOK, s.State())
+}
+
+func (s *Server) summary() State {
+	st := s.State()
+	st.Rows = nil
+	return st
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

@@ -1,10 +1,14 @@
 // Command mock-mc runs a local stand-in for the Marketing Cloud REST API.
 //
-// Besides the token, data extension and journey endpoints it offers:
+// Besides the token, data extension (upsert and count) and journey endpoints
+// it offers:
 //
-//	POST /admin/fail            {"count": 3, "status": 503}  fail the next N API calls
+//	POST /admin/fail            {"count": 3, "status": 503, "operation": "rowset"}
+//	                            fail the next N calls of one operation (rowset, journey, count) or of any
+//	POST /admin/drop-rows       {"count": 5}  accept the next N upserted rows without storing them
 //	POST /admin/expire-tokens   invalidate all issued tokens
-//	GET  /admin/state           rows, journey entries and request counters
+//	GET  /admin/state           rows, journey entries and request counters (?rows=none for counts only)
+//	GET  /admin/audience        ?runId=&offerId=&channel=  customer keys stored for one audience
 //
 // "mock-mc healthcheck" probes a running server's /healthz and exits 0 or 1.
 package main

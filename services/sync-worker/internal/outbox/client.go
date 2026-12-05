@@ -37,6 +37,13 @@ type Failure struct {
 	Permanent bool `json:"permanent"`
 }
 
+// Ack is the optional body of POST /internal/outbox/{eventId}/ack. Audience
+// deliveries report how many rows Marketing Cloud holds, so offer-service can
+// check them against what was decided.
+type Ack struct {
+	AcceptedRows *int64 `json:"acceptedRows,omitempty"`
+}
+
 // Client talks to offer-service.
 type Client struct {
 	baseURL string
@@ -75,8 +82,12 @@ func (c *Client) Pending(ctx context.Context, limit int) ([]Event, error) {
 }
 
 // Ack marks the event as delivered. offer-service treats repeated acks as no-ops.
-func (c *Client) Ack(ctx context.Context, eventID string) error {
-	return c.post(ctx, "ack", eventID, nil)
+// A body is sent only when the ack carries accepted rows.
+func (c *Client) Ack(ctx context.Context, eventID string, ack Ack) error {
+	if ack.AcceptedRows == nil {
+		return c.post(ctx, "ack", eventID, nil)
+	}
+	return c.post(ctx, "ack", eventID, ack)
 }
 
 // Fail reports a failed delivery. offer-service dead-letters the event once

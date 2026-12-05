@@ -26,6 +26,19 @@ func TestWorkerDefaults(t *testing.T) {
 		c.BatchSize != 10 || c.MaxAttempts != 5 || c.LogLevel != slog.LevelInfo {
 		t.Errorf("unexpected defaults %+v", c)
 	}
+	if c.RunsDir != "data/runs" || c.AudienceDataExtensionKey != "OFFER_AUDIENCES" ||
+		c.AudienceEventDefinitionKey != "APIEvent-audience-ready" || c.AudienceBatchSize != 500 {
+		t.Errorf("unexpected audience defaults %+v", c)
+	}
+}
+
+func TestAudienceBatchSizeIsBounded(t *testing.T) {
+	_, err := LoadWorker(lookupFrom(map[string]string{
+		"MC_CLIENT_ID": "client", "MC_CLIENT_SECRET": "secret", "AUDIENCE_BATCH_SIZE": "5001",
+	}))
+	if err == nil || !strings.Contains(err.Error(), "AUDIENCE_BATCH_SIZE must be an integer between 1 and 5000") {
+		t.Fatalf("error = %v", err)
+	}
 }
 
 func TestWorkerOverrides(t *testing.T) {
