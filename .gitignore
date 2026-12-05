@@ -1,0 +1,29 @@
+# Java / Maven
+target/
+*.class
+*.iml
+.idea/
+
+# Go: built binaries, test output and local worker state
+services/sync-worker/sync-worker
+services/sync-worker/mock-mc
+services/sync-worker/bin/
+services/sync-worker/data/
+*.exe
+*.test
+*.out
+
+# Node / Angular
+node_modules/
+dist/
+.angular/
+coverage/
+
+# Editors and OS
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local environment files
+.env
+.env.*
