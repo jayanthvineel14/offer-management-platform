@@ -1,0 +1,69 @@
+{
+  "runId": "golden-run",
+  "campaignSalt": "golden",
+  "sendDate": "2026-04-01",
+  "maxOffersPerCustomer": 2,
+  "contactPolicy": {
+    "coolOffDays": 14,
+    "globalMax30d": 6,
+    "channels": {
+      "EMAIL": {"minDaysBetween": 3, "max7d": 2, "max30d": 4},
+      "SMS": {"minDaysBetween": 7, "max7d": 1, "max30d": 2},
+      "PUSH": {"minDaysBetween": 2, "max7d": 3, "max30d": 8},
+      "DIRECT_MAIL": {"minDaysBetween": 21, "max7d": 1, "max30d": 1}
+    }
+  },
+  "offers": [
+    {
+      "offerId": "00000000-0000-4000-8000-00000000000a",
+      "version": 3,
+      "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "productCode": "CC-TRAVEL",
+      "channels": ["EMAIL", "SMS"],
+      "priority": 80,
+      "valueScore": 100,
+      "audienceCap": 1000,
+      "controlGroupPercent": 0,
+      "minimumAge": 18,
+      "ageOfMajority": true,
+      "holding": {"excludeIfHolds": ["CC-INFINITE"]},
+      "startDate": "2026-04-01",
+      "endDate": "2026-04-30",
+      "personalization": ["language", "province"],
+      "eligibility": {"all": [{"attribute": "creditScoreBand", "op": "atLeast", "value": "GOOD"}]}
+    },
+    {
+      "offerId": "00000000-0000-4000-8000-00000000000b",
+      "version": 1,
+      "contentHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "productCode": "GIC-TERM",
+      "channels": ["EMAIL", "DIRECT_MAIL"],
+      "priority": 50,
+      "valueScore": 40,
+      "audienceCap": 1000,
+      "controlGroupPercent": 20,
+      "minimumAge": 18,
+      "ageOfMajority": false,
+      "startDate": "2026-03-15",
+      "endDate": "2026-04-15",
+      "personalization": ["language"],
+      "eligibility": {"all": [{"attribute": "age", "op": "gte", "value": 55}]}
+    },
+    {
+      "offerId": "00000000-0000-4000-8000-00000000000c",
+      "version": 2,
+      "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "productCode": "MTG-RENEWAL",
+      "channels": ["EMAIL"],
+      "priority": 80,
+      "valueScore": 200,
+      "audienceCap": 2,
+      "controlGroupPercent": 0,
+      "minimumAge": 18,
+      "ageOfMajority": true,
+      "holding": {"requiresAnyOf": ["MTG"]},
+      "startDate": "2026-04-01",
+      "endDate": "2026-06-30"
+    }
+  ]
+}

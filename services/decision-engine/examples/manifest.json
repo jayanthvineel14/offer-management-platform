@@ -1,0 +1,375 @@
+{
+  "runId": "example-run-2026-04-01",
+  "campaignSalt": "spring-2026",
+  "sendDate": "2026-04-01",
+  "maxOffersPerCustomer": 2,
+  "contactPolicy": {
+    "coolOffDays": 14,
+    "globalMax30d": 10,
+    "channels": {
+      "EMAIL": {
+        "minDaysBetween": 3,
+        "max7d": 2,
+        "max30d": 6
+      },
+      "SMS": {
+        "minDaysBetween": 7,
+        "max7d": 1,
+        "max30d": 2
+      },
+      "PUSH": {
+        "minDaysBetween": 2,
+        "max7d": 3,
+        "max30d": 8
+      },
+      "DIRECT_MAIL": {
+        "minDaysBetween": 21,
+        "max7d": 1,
+        "max30d": 1
+      }
+    }
+  },
+  "offers": [
+    {
+      "offerId": "461d2c65-279d-4c7d-3b58-465948716297",
+      "version": 1,
+      "contentHash": "d2710c5475869fc0b06a9da1dc721c31f7b5c33e5669f3f5e7c406c1c063f518",
+      "productCode": "CC-TRAVEL",
+      "channels": [
+        "EMAIL",
+        "PUSH"
+      ],
+      "priority": 80,
+      "valueScore": 145.0,
+      "audienceCap": 400000,
+      "controlGroupPercent": 5,
+      "minimumAge": 18,
+      "ageOfMajority": true,
+      "holding": {
+        "excludeIfHolds": [
+          "CC-INFINITE"
+        ]
+      },
+      "eligibility": {
+        "all": [
+          {
+            "attribute": "creditScoreBand",
+            "op": "atLeast",
+            "value": "GOOD"
+          },
+          {
+            "attribute": "incomeBand",
+            "op": "atLeast",
+            "value": "60K_100K"
+          },
+          {
+            "attribute": "age",
+            "op": "between",
+            "values": [
+              21,
+              75
+            ]
+          }
+        ]
+      },
+      "startDate": "2026-04-01",
+      "endDate": "2026-04-30",
+      "personalization": [
+        "language",
+        "province"
+      ]
+    },
+    {
+      "offerId": "dc8f8175-2e93-3211-d2e4-516dc85504b4",
+      "version": 1,
+      "contentHash": "501f646df95a363cf6716ffda7a56a55afe7b8d92de895defc0e05e5245cb7b5",
+      "productCode": "CC-CASHBACK",
+      "channels": [
+        "EMAIL",
+        "SMS"
+      ],
+      "priority": 60,
+      "valueScore": 80.0,
+      "audienceCap": 600000,
+      "controlGroupPercent": 5,
+      "minimumAge": 18,
+      "ageOfMajority": true,
+      "holding": {
+        "excludeIfHolds": [
+          "CC-LOWRATE"
+        ]
+      },
+      "eligibility": {
+        "all": [
+          {
+            "attribute": "creditScoreBand",
+            "op": "atLeast",
+            "value": "FAIR"
+          },
+          {
+            "attribute": "tenureMonths",
+            "op": "gte",
+            "value": 6
+          }
+        ]
+      },
+      "startDate": "2026-04-01",
+      "endDate": "2026-04-30",
+      "personalization": [
+        "language",
+        "province"
+      ]
+    },
+    {
+      "offerId": "6f3af38d-553a-63e8-be89-3e31f537e67d",
+      "version": 1,
+      "contentHash": "3ed58404580085ba4050828f9ace48d5a2034d2f749d5833014314ba12bb6c04",
+      "productCode": "MTG-RENEWAL",
+      "channels": [
+        "EMAIL",
+        "DIRECT_MAIL"
+      ],
+      "priority": 90,
+      "valueScore": 300.0,
+      "audienceCap": 200000,
+      "controlGroupPercent": 10,
+      "minimumAge": 18,
+      "ageOfMajority": true,
+      "holding": {
+        "requiresAnyOf": [
+          "MTG"
+        ]
+      },
+      "eligibility": {
+        "all": [
+          {
+            "attribute": "age",
+            "op": "between",
+            "values": [
+              25,
+              75
+            ]
+          },
+          {
+            "attribute": "creditScoreBand",
+            "op": "atLeast",
+            "value": "FAIR"
+          }
+        ]
+      },
+      "startDate": "2026-04-01",
+      "endDate": "2026-04-30",
+      "personalization": [
+        "language",
+        "province"
+      ]
+    },
+    {
+      "offerId": "80a399cb-7064-2feb-2825-8791a99bc1c6",
+      "version": 1,
+      "contentHash": "dfb5576f5c28a4245507cdd8a8acd4929d39e9ce235851e30737a297647d3594",
+      "productCode": "GIC-TERM",
+      "channels": [
+        "EMAIL",
+        "DIRECT_MAIL"
+      ],
+      "priority": 50,
+      "valueScore": 60.0,
+      "audienceCap": 300000,
+      "controlGroupPercent": 5,
+      "minimumAge": 18,
+      "ageOfMajority": false,
+      "eligibility": {
+        "all": [
+          {
+            "any": [
+              {
+                "attribute": "age",
+                "op": "gte",
+                "value": 55
+              },
+              {
+                "attribute": "segment",
+                "op": "in",
+                "values": [
+                  "SENIOR",
+                  "AFFLUENT"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "startDate": "2026-04-01",
+      "endDate": "2026-04-30",
+      "personalization": [
+        "language",
+        "province"
+      ],
+      "holding": {}
+    },
+    {
+      "offerId": "020226c5-567f-ebd1-2302-ad885f9b6079",
+      "version": 1,
+      "contentHash": "12802e7991823de4c474589bc5803a5bf242463d233f3172e23ac63536821352",
+      "productCode": "HISA",
+      "channels": [
+        "EMAIL",
+        "PUSH"
+      ],
+      "priority": 40,
+      "valueScore": 35.0,
+      "audienceCap": 500000,
+      "controlGroupPercent": 5,
+      "minimumAge": 18,
+      "ageOfMajority": false,
+      "eligibility": {
+        "all": [
+          {
+            "attribute": "tenureMonths",
+            "op": "gte",
+            "value": 3
+          }
+        ]
+      },
+      "startDate": "2026-04-01",
+      "endDate": "2026-04-30",
+      "personalization": [
+        "language",
+        "province"
+      ],
+      "holding": {}
+    },
+    {
+      "offerId": "9dc8881d-55db-6112-be29-c0c782c84fb8",
+      "version": 1,
+      "contentHash": "6e321ff1a2b6eaad4e678065b12ea5b25d88fa12971390776ab162830f308110",
+      "productCode": "INV-TFSA",
+      "channels": [
+        "EMAIL"
+      ],
+      "priority": 55,
+      "valueScore": 70.0,
+      "audienceCap": 300000,
+      "controlGroupPercent": 5,
+      "minimumAge": 18,
+      "ageOfMajority": false,
+      "eligibility": {
+        "all": [
+          {
+            "attribute": "age",
+            "op": "between",
+            "values": [
+              18,
+              70
+            ]
+          },
+          {
+            "attribute": "incomeBand",
+            "op": "atLeast",
+            "value": "30K_60K"
+          }
+        ]
+      },
+      "startDate": "2026-04-01",
+      "endDate": "2026-04-30",
+      "personalization": [
+        "language",
+        "province"
+      ],
+      "holding": {}
+    },
+    {
+      "offerId": "f007c214-5691-84e9-44e3-e0234cba22fa",
+      "version": 1,
+      "contentHash": "fab399f215870fb9031945200b05349d7008f0e912eacb0563aa7ccffe557127",
+      "productCode": "AUTO-LOAN",
+      "channels": [
+        "SMS",
+        "EMAIL"
+      ],
+      "priority": 65,
+      "valueScore": 120.0,
+      "audienceCap": 100000,
+      "controlGroupPercent": 5,
+      "minimumAge": 18,
+      "ageOfMajority": true,
+      "eligibility": {
+        "all": [
+          {
+            "attribute": "creditScoreBand",
+            "op": "atLeast",
+            "value": "GOOD"
+          },
+          {
+            "attribute": "age",
+            "op": "between",
+            "values": [
+              21,
+              70
+            ]
+          },
+          {
+            "not": {
+              "attribute": "province",
+              "op": "in",
+              "values": [
+                "NT",
+                "NU",
+                "YT"
+              ]
+            }
+          }
+        ]
+      },
+      "startDate": "2026-04-01",
+      "endDate": "2026-04-30",
+      "personalization": [
+        "language",
+        "province"
+      ],
+      "holding": {}
+    },
+    {
+      "offerId": "8dc6daf8-a5c3-5d91-f8a6-bb1d4b0a40a7",
+      "version": 1,
+      "contentHash": "4e9c684f521605fb9f72a90232483006b3a873d3b1ebd65476a0d447ab0db996",
+      "productCode": "INS-CREDITOR",
+      "channels": [
+        "EMAIL"
+      ],
+      "priority": 30,
+      "valueScore": 25.0,
+      "audienceCap": 150000,
+      "controlGroupPercent": 5,
+      "minimumAge": 18,
+      "ageOfMajority": true,
+      "holding": {
+        "requiresAnyOf": [
+          "PL-LOAN",
+          "LOC-FLEX",
+          "MTG",
+          "AUTO-LOAN"
+        ]
+      },
+      "eligibility": {
+        "all": [
+          {
+            "attribute": "age",
+            "op": "between",
+            "values": [
+              18,
+              69
+            ]
+          }
+        ]
+      },
+      "startDate": "2026-04-01",
+      "endDate": "2026-04-30",
+      "personalization": [
+        "language",
+        "province"
+      ]
+    }
+  ]
+}

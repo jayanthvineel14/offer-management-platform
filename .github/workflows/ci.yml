@@ -30,6 +30,27 @@ jobs:
       - name: Build and test
         run: mvn -B verify
 
+  decision-engine:
+    name: decision-engine (Java 17, Maven)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/decision-engine
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+          cache-dependency-path: services/decision-engine/pom.xml
+      - name: Build and test
+        run: mvn -B verify
+      - name: Benchmark smoke run (50,000 customers, 1 and 2 threads, outputs compared)
+        env:
+          THREADS: "1 2"
+        run: ENGINE_JAR="$PWD/target/decision-engine.jar" ../../scripts/benchmark-decision-engine.sh 50000
+
   go:
     name: sync-worker (Go)
     runs-on: ubuntu-latest
@@ -94,8 +115,8 @@ jobs:
         run: docker compose config --quiet
       - name: Lint Dockerfiles
         run: |
-          for dockerfile in services/offer-service/Dockerfile services/sync-worker/Dockerfile \
-            services/sync-worker/Dockerfile.mock-mc web/Dockerfile; do
+          for dockerfile in services/offer-service/Dockerfile services/decision-engine/Dockerfile \
+            services/sync-worker/Dockerfile services/sync-worker/Dockerfile.mock-mc web/Dockerfile; do
             echo "hadolint $dockerfile"
             docker run --rm -i hadolint/hadolint:v2.12.0 < "$dockerfile"
           done

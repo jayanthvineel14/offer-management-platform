@@ -31,6 +31,15 @@ else
   skipped+=("maven")
 fi
 
+if command -v mvn >/dev/null 2>&1; then
+  section "decision-engine (mvn verify, benchmark smoke run)"
+  (
+    cd "$root/services/decision-engine"
+    mvn -B verify
+    THREADS="1 2" ENGINE_JAR="$PWD/target/decision-engine.jar" "$root/scripts/benchmark-decision-engine.sh" 50000
+  )
+fi
+
 if command -v npm >/dev/null 2>&1; then
   section "web (npm ci, format check, tests, build)"
   (
