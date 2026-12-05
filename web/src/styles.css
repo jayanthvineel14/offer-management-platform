@@ -1,0 +1,157 @@
+:root {
+  --text: #1f2933;
+  --muted: #616e7c;
+  --border: #d9e2ec;
+  --surface: #ffffff;
+  --background: #f5f7fa;
+  --accent: #0b5cad;
+  --danger: #b42318;
+  --danger-bg: #fef3f2;
+  --notice-bg: #eff6ff;
+
+  color: var(--text);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  line-height: 1.5;
+}
+
+body {
+  background: var(--background);
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0;
+}
+
+.page-header {
+  align-items: center;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  margin-bottom: 1.25rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.alert {
+  background: var(--danger-bg);
+  border: 1px solid #fecdca;
+  border-radius: 6px;
+  color: var(--danger);
+  padding: 0.75rem 1rem;
+}
+
+.notice {
+  background: var(--notice-bg);
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.field > span {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+input,
+select {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  padding: 0.4rem 0.5rem;
+}
+
+input.ng-invalid.ng-touched,
+select.ng-invalid.ng-touched {
+  border-color: var(--danger);
+}
+
+.error {
+  color: var(--danger);
+  font-size: 0.8rem;
+}
+
+.button {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-block;
+  font: inherit;
+  padding: 0.45rem 0.9rem;
+  text-decoration: none;
+}
+
+.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.table {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.table th,
+.table td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.6rem 0.75rem;
+  text-align: left;
+}
+
+.badge {
+  border-radius: 999px;
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.15rem 0.6rem;
+}
+
+.badge-draft {
+  background: #eef2f6;
+  color: #3e4c59;
+}
+.badge-pending-approval {
+  background: #fff7e6;
+  color: #8a5300;
+}
+.badge-approved {
+  background: #e6f4ff;
+  color: #0b5cad;
+}
+.badge-publishing {
+  background: #f0e8ff;
+  color: #5b2bb5;
+}
+.badge-live {
+  background: #e7f6ec;
+  color: #18794e;
+}
+.badge-sync-failed {
+  background: var(--danger-bg);
+  color: var(--danger);
+}

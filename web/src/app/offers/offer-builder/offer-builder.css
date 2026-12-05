@@ -1,0 +1,47 @@
+fieldset {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 0 0 1.25rem;
+  padding: 1rem 1.25rem;
+}
+
+legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+
+.row {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+}
+
+.rule {
+  align-items: start;
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: 14rem 1fr auto;
+  margin-bottom: 0.75rem;
+}
+
+.rule .error {
+  grid-column: 1 / -1;
+}
+
+.channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+.check {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.35rem;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+}

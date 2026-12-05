@@ -1,0 +1,171 @@
+<section class="page">
+  <header class="page-header">
+    <h1>{{ offerId ? 'Edit offer' : 'New offer' }}</h1>
+    <a class="button" [routerLink]="offerId ? ['/offers', offerId] : ['/offers']">Cancel</a>
+  </header>
+
+  @if (loading()) {
+    <p class="muted">Loading offer...</p>
+  }
+
+  @if (formError(); as message) {
+    <p class="alert" role="alert">{{ message }}</p>
+  }
+
+  <form [formGroup]="form" (ngSubmit)="save()" novalidate>
+    <fieldset>
+      <legend>Terms</legend>
+
+      <label class="field">
+        <span>Name</span>
+        <input formControlName="name" autocomplete="off" />
+        @if (errorFor('name'); as e) {
+          <small class="error">{{ e }}</small>
+        }
+      </label>
+
+      <div class="row">
+        <label class="field">
+          <span>Product</span>
+          <select formControlName="productCode">
+            <option value="" disabled>Choose a product</option>
+            @for (product of products(); track product.code) {
+              <option [value]="product.code">
+                {{ product.name }} (max {{ product.maxDiscountPercent }}%)
+              </option>
+            }
+          </select>
+          @if (errorFor('productCode'); as e) {
+            <small class="error">{{ e }}</small>
+          }
+        </label>
+
+        <label class="field">
+          <span>Discount %</span>
+          <input type="number" step="0.01" formControlName="discountPercent" />
+          @if (errorFor('discountPercent'); as e) {
+            <small class="error">{{ e }}</small>
+          }
+          @if (form.errors?.['discountOverCap']; as cap) {
+            <small class="error">This product allows at most {{ cap.cap }}%</small>
+          }
+        </label>
+
+        <label class="field">
+          <span>Budget cap</span>
+          <input type="number" step="1" formControlName="budgetCap" />
+          @if (errorFor('budgetCap'); as e) {
+            <small class="error">{{ e }}</small>
+          }
+        </label>
+      </div>
+
+      <div class="row">
+        <label class="field">
+          <span>Start date</span>
+          <input type="date" formControlName="startDate" />
+          @if (errorFor('startDate'); as e) {
+            <small class="error">{{ e }}</small>
+          }
+        </label>
+
+        <label class="field">
+          <span>End date</span>
+          <input type="date" formControlName="endDate" />
+          @if (errorFor('endDate'); as e) {
+            <small class="error">{{ e }}</small>
+          }
+          @if (form.errors?.['dateRange']) {
+            <small class="error">End date must be after the start date</small>
+          }
+        </label>
+      </div>
+
+      @if (form.pending) {
+        <p class="muted">Checking for overlapping offers...</p>
+      }
+      @if (overlapConflicts.length > 0) {
+        <div class="alert" role="alert">
+          Overlaps with another offer for this product:
+          <ul>
+            @for (conflict of overlapConflicts; track conflict.id) {
+              <li>
+                {{ conflict.name }} ({{ conflict.startDate }} to {{ conflict.endDate }},
+                {{ conflict.status }})
+              </li>
+            }
+          </ul>
+        </div>
+      }
+    </fieldset>
+
+    <fieldset formArrayName="eligibility">
+      <legend>Eligibility rules</legend>
+      @for (rule of rules.controls; track trackRule($index, rule); let i = $index) {
+        <div class="rule" [formGroupName]="i">
+          <select formControlName="type" [attr.aria-label]="'Rule ' + (i + 1) + ' type'">
+            @for (type of ruleTypes; track type.value) {
+              <option [value]="type.value">{{ type.label }}</option>
+            }
+          </select>
+          <input
+            formControlName="values"
+            [placeholder]="hintFor(rule.controls.type.value)"
+            [attr.aria-label]="'Rule ' + (i + 1) + ' values'"
+          />
+          <button type="button" class="button" (click)="removeRule(i)">Remove</button>
+          @if (errorFor('eligibility.' + i + '.values'); as e) {
+            <small class="error">{{ e }}</small>
+          }
+          @if (errorFor('eligibility.' + i + '.type'); as e) {
+            <small class="error">{{ e }}</small>
+          }
+        </div>
+      } @empty {
+        <p class="muted">No rules: every customer in the audience is eligible.</p>
+      }
+      <button type="button" class="button" (click)="addRule()">Add rule</button>
+    </fieldset>
+
+    <fieldset formGroupName="audience">
+      <legend>Audience</legend>
+      <div class="row">
+        <label class="field">
+          <span>Segment code</span>
+          <input formControlName="segmentCode" placeholder="MASS_RETAIL" autocomplete="off" />
+          @if (errorFor('audience.segmentCode'); as e) {
+            <small class="error">{{ e }}</small>
+          }
+        </label>
+        <label class="field">
+          <span>Control group %</span>
+          <input type="number" formControlName="controlGroupPercent" />
+          @if (errorFor('audience.controlGroupPercent'); as e) {
+            <small class="error">{{ e }}</small>
+          }
+        </label>
+      </div>
+      <div class="channels" role="group" aria-label="Channels">
+        @for (channel of channels; track channel) {
+          <label class="check">
+            <input
+              type="checkbox"
+              [checked]="hasChannel(channel)"
+              (change)="toggleChannel(channel, $any($event.target).checked)"
+            />
+            {{ channel }}
+          </label>
+        }
+      </div>
+      @if (errorFor('audience.channels')) {
+        <small class="error">Choose at least one channel</small>
+      }
+    </fieldset>
+
+    <div class="actions">
+      <button type="submit" class="button primary" [disabled]="saving()">
+        {{ saving() ? 'Saving...' : offerId ? 'Save new version' : 'Create draft' }}
+      </button>
+    </div>
+  </form>
+</section>

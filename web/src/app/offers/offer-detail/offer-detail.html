@@ -1,0 +1,105 @@
+<section class="page">
+  @if (offer(); as o) {
+    <header class="page-header">
+      <div>
+        <h1>{{ o.name }}</h1>
+        <p class="muted">Version {{ o.version }}, last edited by {{ o.lastEditedBy }}</p>
+        @if (o.liveVersion !== null && o.liveVersion !== o.version) {
+          <p class="muted">Version {{ o.liveVersion }} is live in Marketing Cloud.</p>
+        }
+      </div>
+      <app-status-badge [status]="o.status" />
+    </header>
+
+    @if (error(); as message) {
+      <p class="alert" role="alert">{{ message }}</p>
+    }
+
+    @if (o.status === 'PUBLISHING') {
+      <p class="notice">
+        Publishing to Marketing Cloud.
+        @if (watching()) {
+          <span>This page updates automatically.</span>
+        }
+      </p>
+    }
+    @if (o.status === 'SYNC_FAILED') {
+      <p class="alert">
+        Marketing Cloud did not accept this version after repeated attempts. Edit the offer to fix
+        it and send it through approval again.
+      </p>
+    }
+
+    <dl class="details">
+      <dt>Product</dt>
+      <dd>{{ o.productCode }}</dd>
+      <dt>Discount</dt>
+      <dd>{{ o.discountPercent }}%</dd>
+      <dt>Dates</dt>
+      <dd>{{ o.startDate }} to {{ o.endDate }}</dd>
+      <dt>Budget cap</dt>
+      <dd>{{ o.budgetCap }}</dd>
+      <dt>Eligibility</dt>
+      <dd>
+        @for (rule of o.eligibility; track rule.type) {
+          <div>{{ rule.type }}: {{ rule.values.join(', ') }}</div>
+        } @empty {
+          <span>Everyone in the audience</span>
+        }
+      </dd>
+      <dt>Audience</dt>
+      <dd>
+        {{ o.audience.segmentCode }} via {{ o.audience.channels.join(', ') }},
+        {{ o.audience.controlGroupPercent }}% control group
+      </dd>
+      <dt>Content hash</dt>
+      <dd>
+        <code>{{ o.contentHash }}</code>
+      </dd>
+      <dt>Approval</dt>
+      <dd>
+        @if (o.approval; as a) {
+          Version {{ a.version }} approved by {{ a.approvedBy }}
+        } @else {
+          Not approved
+        }
+      </dd>
+    </dl>
+
+    <div class="actions">
+      @if (can('EDIT')) {
+        <a class="button" [routerLink]="['/offers', o.id, 'edit']">Edit</a>
+      }
+      @if (can('SUBMIT')) {
+        <button type="button" class="button primary" [disabled]="busy()" (click)="submit()">
+          Submit for approval
+        </button>
+      }
+      @if (can('APPROVE')) {
+        <button
+          type="button"
+          class="button primary"
+          [disabled]="busy() || ownChange()"
+          [title]="ownChange() ? 'You made this version; another person must approve it' : ''"
+          (click)="approve()"
+        >
+          Approve
+        </button>
+      }
+      @if (can('PUBLISH')) {
+        <button type="button" class="button primary" [disabled]="busy()" (click)="publish()">
+          Publish version {{ o.version }}
+        </button>
+      }
+    </div>
+    @if (can('APPROVE') && ownChange()) {
+      <p class="muted">
+        You made this version, so someone else has to approve it. Switch user in the header to try.
+      </p>
+    }
+  } @else if (error(); as message) {
+    <p class="alert" role="alert">{{ message }}</p>
+  } @else {
+    <p class="muted">Loading offer...</p>
+  }
+</section>

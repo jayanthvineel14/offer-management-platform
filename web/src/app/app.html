@@ -1,0 +1,21 @@
+<header class="topbar">
+  <a class="brand" routerLink="/offers">Offer Publishing</a>
+  <nav>
+    <a routerLink="/offers" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"
+      >Offers</a
+    >
+    <a routerLink="/offers/new" routerLinkActive="active">New offer</a>
+  </nav>
+  <label class="user">
+    Acting as
+    <select [value]="userContext.currentUser()" (change)="switchUser($event)">
+      @for (user of userContext.users; track user) {
+        <option [value]="user">{{ user }}</option>
+      }
+    </select>
+  </label>
+</header>
+
+<main>
+  <router-outlet />
+</main>

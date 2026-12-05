@@ -1,0 +1,43 @@
+<section class="page">
+  <header class="page-header">
+    <h1>Offers</h1>
+    <a class="button primary" routerLink="/offers/new">New offer</a>
+  </header>
+
+  @if (error(); as message) {
+    <p class="alert" role="alert">{{ message }}</p>
+  }
+
+  @if (offers(); as list) {
+    @if (list.length === 0) {
+      <p class="muted">No offers yet. Create one to start the approval flow.</p>
+    } @else {
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Product</th>
+            <th>Dates</th>
+            <th>Version</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (offer of list; track offer.id) {
+            <tr>
+              <td>
+                <a [routerLink]="['/offers', offer.id]">{{ offer.name }}</a>
+              </td>
+              <td>{{ offer.productCode }}</td>
+              <td>{{ offer.startDate }} to {{ offer.endDate }}</td>
+              <td>v{{ offer.version }}</td>
+              <td><app-status-badge [status]="offer.status" /></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  } @else if (!error()) {
+    <p class="muted">Loading offers...</p>
+  }
+</section>
