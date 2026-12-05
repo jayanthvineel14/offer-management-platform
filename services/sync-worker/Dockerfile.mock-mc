@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1
+
+# Mock Marketing Cloud for local runs and demos. Built from the same module as sync-worker.
+FROM golang:1.24-alpine AS build
+WORKDIR /src
+COPY go.mod ./
+COPY cmd ./cmd
+COPY internal ./internal
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/mock-mc ./cmd/mock-mc
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/mock-mc /app/mock-mc
+ENV MOCK_MC_ADDR=:9090
+USER 65532:65532
+EXPOSE 9090
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+    CMD ["/app/mock-mc", "healthcheck"]
+ENTRYPOINT ["/app/mock-mc"]

@@ -1,0 +1,4 @@
+# Only the POM and sources are needed to build.
+*
+!pom.xml
+!src/

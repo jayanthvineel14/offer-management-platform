@@ -1,0 +1,109 @@
+name: offer-publishing-platform
+
+# Local stack: browser -> web (nginx) -> offer-service -> postgres
+#                             sync-worker polls offer-service's outbox and calls mock-mc.
+# Credentials below are local-only defaults for throwaway containers.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: offers
+      POSTGRES_USER: offers
+      POSTGRES_PASSWORD: offers
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U offers -d offers"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  offer-service:
+    build:
+      context: ./services/offer-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/offers
+      DB_USER: offers
+      DB_PASSWORD: offers
+      OUTBOX_MAX_ATTEMPTS: "5"
+    ports:
+      - "8081:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s
+      retries: 5
+
+  mock-mc:
+    build:
+      context: ./services/sync-worker
+      dockerfile: Dockerfile.mock-mc
+    environment:
+      MOCK_MC_CLIENT_ID: local-client
+      MOCK_MC_CLIENT_SECRET: local-secret
+      # Set MOCK_MC_FAIL_FIRST=3 to watch the worker retry with backoff;
+      # a value of 5 or more exhausts the attempts and the offer ends in SYNC_FAILED.
+      MOCK_MC_FAIL_FIRST: ${MOCK_MC_FAIL_FIRST:-0}
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "/app/mock-mc", "healthcheck"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+  sync-worker:
+    build:
+      context: ./services/sync-worker
+    environment:
+      OFFER_SERVICE_URL: http://offer-service:8080
+      MC_AUTH_URL: http://mock-mc:9090
+      MC_REST_URL: http://mock-mc:9090
+      MC_CLIENT_ID: local-client
+      MC_CLIENT_SECRET: local-secret
+      POLL_INTERVAL: 1s
+      MAX_ATTEMPTS: "5"
+      BACKOFF_BASE: 200ms
+      BACKOFF_MAX: 5s
+    ports:
+      - "8082:8081"
+    volumes:
+      - worker-state:/data
+    depends_on:
+      offer-service:
+        condition: service_healthy
+      mock-mc:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/app/sync-worker", "healthcheck"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+  web:
+    build:
+      context: ./web
+    ports:
+      - "8080:8080"
+    depends_on:
+      offer-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+volumes:
+  pgdata:
+  worker-state:
